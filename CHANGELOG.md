@@ -7,6 +7,44 @@ Sprints are listed newest first, by the date each started (or, where a section h
 
 ---
 
+## [Sprint 25 — feat/natural-language-and-lookup] · Natural language, situation summary and channel test — In progress
+
+**Started — 2026-11-21 · branch: `feat/natural-language-and-lookup`.** Window: Nov 30 to Dec 6. Goal: the chat reads like a person wrote it, the user sees what the app understood and from which words, and a no-dialogue lookup tests whether people want a faster way in. Metric: share of started sessions (chat or lookup) that reach an actionable outcome (a facility shown plus a directions or 911 tap). Counter: emergent under-triage on the eval, which must hold.
+
+### Scope
+
+- [ ] **1. Natural follow-up wording.** A real user found the questions robotic. Hypothesis (unverified): the formal wording comes from the CTAS source data. Rewrite the follow-up question bank in lay language and check for regressions on the lay-wording vignettes. One follow-up question per line.
+- [ ] **2. Tap-to-answer buttons.** Bounded questions (pain level, duration, yes/no) get buttons, with a typed fallback. Each tap sends canned text, so the eval path is unchanged.
+- [ ] **3. Situation summary with sources (extract and cite).** Shown under "what we understood from what you shared". After the classification is final, a separate call (it cannot change severity) returns quoted spans from the conversation, IDs from the closed set of CTAS elements (the question-bank items) and the already-decided severity. Deterministic checks decide what shows: each quote appears in the conversation text, each ID is in the closed set, severity matches the classifier and not below the floor. The block is rendered from the verified fields through a template; the model's free text never reaches the user, and any failed check sends the template via the groundedness gate. Links go to CTAS elements only (the SNOMED graph is off). It does not diagnose.
+- [ ] **4. Feedback.** Free-text box after the recommendation (with a no-personal-details note), and anonymous funnel events (start, recommendation, directions tap, 911 tap, thumbs; no PII).
+- [ ] **5. Channel test (a distribution hypothesis, not a roadmap).** Fix `/facilities/nearby` (coordinates column, expand-contract, old path keeps working). A no-dialogue "type a location, get the nearest facilities" route: no LLM, load-aware ranking, ER wait times, directions link, fixed 911 line. The same endpoint behind a web box and an MCP tool. Rate limits and per-source cost caps. Staging gets its own database and keys. ChatGPT app: feasibility note only; build or submit only if the test passes.
+- [ ] **6. Evidence.** One-shot comparison of a raw frontier model against the MediCoord pipeline on the 27 vignettes (under-triage and unsupported facility claims). Five short past-behavior conversations with the people who gave feedback, ending with an ask (an intro or a try).
+- [ ] **7. Escalation gate spec and invariant checks (merges the escalation gate deferred in Sprint 24).** A nightly deterministic job, no judge. Checks: (1) 911 before any 211 on emergent; (2) a replaced reply is a template, never raw JSON; (3) monotonicity: appending a floor-listed red-flag clause never lowers severity; (4) paraphrase invariance: flips between the original and lay sets, per vignette; (5) distractor invariance: 2 benign templated details per vignette. With the floor in shadow, monotonicity violations are reported together with the share the floor would fix (from its log), not as pass/fail. Mutants whose reply is replaced are excluded and counted separately. Hand-audit 20 mutants for meaning change and publish that rate. Mutant count is sized to the provider budget; every paid run is announced first.
+- [ ] **8. Day-1 chores.** The one-token Anthropic key check (needed before the fallback chain is scored in Sprint 26), and append-only `wait_times_history` logging (migration, grants, worker insert, no read path) so an arrival-time forecast stays possible in January.
+- [ ] **9. Roleplay pilot.** A 10-minute vignette roleplay at the end of each of the five conversations. Descriptive only (n=5), with consent and no real health data.
+
+### Line in the sand
+
+Buttons: completion at least equal to typed, with fewer turns to recommendation. Lookup: median time to result under about 3 s, and at least 10 external lookups from at least 3 people. Build the ChatGPT app only if at least 3 of the 5 people describe a concrete past case, or the MCP tool gets external calls. The nightly gate must pass before any flag merges.
+
+### Miss response and cut order
+
+- Buttons revert to typed by flag; the lookup stays an internal fallback or a web feature with no packaging effort; if the frontier model wins on triage, say so.
+- Cut order: roleplay pilot and distractor invariance first, then the frontier comparison and the MCP wrapper, then the summary block. The feedback box and funnel events go last.
+- Reversible: buttons, lookup route, MCP tool and summary block each sit behind a flag; the chat path is untouched.
+
+### Deferred
+
+- **Agentic map navigation (2026-11-21).** An LLM layer over the facility data that moves the map without clicks (open, pan, highlight, filter) from a typed request. It was conflated with the no-dialogue lookup in the original brainstorm and is a separate feature. Not scheduled; brainstorm first. Constraints to carry in: the model returns facility ids and code moves the map, each action passes deterministic checks, the 911 line is never skipped, behind a flag.
+
+### Carried over
+
+- From Sprint 24: the Anthropic key check (item 8); the escalation gate extension (item 7); the clinical reviewer for the red-flag list (none named; the floor and mismatch check stay in shadow); prompt-cache pinning (count failovers first); QR codes (to confirm); the open security items and the raw tool-call JSON rate on Groq (Sprint 26).
+- Storage: new work goes to plain Postgres; no new Supabase work.
+- **Not in this sprint:** agentic sufficiency, the open-weight shadow run, fallback scoring and the security pass (Sprint 26, Dec 14 to 20); conformal severity sets, arrival-time wait forecast and the other innovation candidates (January).
+
+---
+
 ## [Sprint 24 — feat/safety-enforcement-and-release] · Production release and enforced safety checks — Closed
 
 **Closed — 2026-11-20.** Branch `feat/safety-enforcement-and-release`, merged to `preview` (PR #61, `30edf91`; CI, SonarCloud and the eval gate green) and promoted to `main` on 2026-11-20 (PR #62, `1f49111`, with the Sprint 23 work). Result: the red-flag floor and mismatch check are built and run in shadow, groundedness enforcement is on, the spend guards are in, and the eval gate runs nightly. No change in under-triage was measured (README, Safety enforcement).
