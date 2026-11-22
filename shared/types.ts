@@ -100,10 +100,30 @@ export interface TriageResult {
   nearby_facilities:    FacilityCandidate[]
 }
 
+// Active slot types only; pain_band, onset and duration are reserved and not accepted yet.
+export type SlotType = 'yes_no_unsure'
+
+export interface AnswerOption {
+  id:    string
+  label: string
+  text:  string
+}
+
+export interface AnswerQuestion {
+  slot_type: SlotType
+  options:   AnswerOption[]
+}
+
+export interface TappedAnswer {
+  slot_type: SlotType
+  option_id: string
+}
+
 export interface ChatMessageResponse {
   user_message:      Message
   assistant_message: Message
   triage:            TriageResult | null
+  question:          AnswerQuestion | null
 }
 
 // ── Profile ────────────────────────────────────────────────────────────────

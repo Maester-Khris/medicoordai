@@ -102,3 +102,22 @@ def test_stubbed_providers_lists_the_overrides_that_are_set(monkeypatch: pytest.
     assert config.stubbed_providers() == ["groq", "geoapify"]
     monkeypatch.setenv("GROQ_BASE_URL", "   ")
     assert config.stubbed_providers() == ["geoapify"]
+
+
+def test_followup_style_defaults_to_legacy_and_honours_natural(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FOLLOWUP_STYLE", raising=False)
+    assert config.followup_style() == "legacy"
+    monkeypatch.setenv("FOLLOWUP_STYLE", "natural")
+    assert config.followup_style() == "natural"
+
+
+def test_followup_style_falls_back_to_legacy_on_a_bad_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FOLLOWUP_STYLE", "bogus")
+    assert config.followup_style() == "legacy"
+
+
+def test_slot_buttons_are_off_unless_switched_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SLOT_BUTTONS_ENABLED", raising=False)
+    assert config.slot_buttons_enabled() is False
+    monkeypatch.setenv("SLOT_BUTTONS_ENABLED", "true")
+    assert config.slot_buttons_enabled() is True

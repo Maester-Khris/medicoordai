@@ -54,11 +54,31 @@ class MessageBase(BaseModel):
     created_at: datetime
 
 
+SlotType = Literal["yes_no_unsure"]
+
+
+class AnswerOption(BaseModel):
+    id:    str
+    label: str
+    text:  str
+
+
+class AnswerQuestion(BaseModel):
+    slot_type: SlotType
+    options:   list[AnswerOption]
+
+
+class TappedAnswer(BaseModel):
+    slot_type: SlotType
+    option_id: str
+
+
 class SendMessageRequest(BaseModel):
     session_id: UUID
     content:    str = Field(..., min_length=1, max_length=4000)
     lat:        float | None = None
     lng:        float | None = None
+    answer:     TappedAnswer | None = None
 
 
 class FacilityCandidate(BaseModel):

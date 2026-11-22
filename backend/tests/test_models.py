@@ -131,3 +131,22 @@ def test_mode_changed_duration_is_bounded(duration: int) -> None:
 def test_duration_is_rejected_on_route_drawn() -> None:
     with pytest.raises(ValidationError):
         GuestEventRequest(type="route_drawn", session_id=_SID, mode="car", duration_ms=5)
+
+
+def test_send_message_request_accepts_a_body_with_and_without_a_tapped_answer() -> None:
+    from models import SendMessageRequest
+
+    assert SendMessageRequest(session_id=_SID, content="Yes.").answer is None
+    tapped = SendMessageRequest(
+        session_id=_SID, content="Yes.", answer={"slot_type": "yes_no_unsure", "option_id": "yes"}
+    )
+    assert tapped.answer is not None and tapped.answer.option_id == "yes"
+
+
+def test_a_reserved_slot_type_is_rejected_on_a_tapped_answer() -> None:
+    from models import SendMessageRequest
+
+    with pytest.raises(ValidationError):
+        SendMessageRequest(
+            session_id=_SID, content="3", answer={"slot_type": "pain_band", "option_id": "mild"}
+        )

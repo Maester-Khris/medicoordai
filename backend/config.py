@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+from typing import Literal
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +118,20 @@ def emergency_mismatch_mode() -> str:
 
 def groundedness_guard_mode() -> str:
     return guard_mode("GROUNDEDNESS_GUARD_MODE", "enforce")
+
+
+def followup_style() -> Literal["legacy", "natural"]:
+    """Follow-up wording style. Anything but `natural` is `legacy`, with one warning for a bad value."""
+    raw = os.environ.get("FOLLOWUP_STYLE", "").strip().lower()
+    if raw == "natural":
+        return "natural"
+    if raw and raw != "legacy":
+        logger.warning("env_setting_invalid", extra={"setting": "FOLLOWUP_STYLE", "reason": "unknown style"})
+    return "legacy"
+
+
+def slot_buttons_enabled() -> bool:
+    return os.environ.get("SLOT_BUTTONS_ENABLED", "").strip().lower() in ("1", "true")
 
 
 def load_aware_routing() -> bool:

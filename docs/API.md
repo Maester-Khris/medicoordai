@@ -187,6 +187,24 @@ A request with a matching `If-None-Match` gets `304` with the same headers and n
 weak (RFC 9110): `W/"…"` matches `"…"`, and a comma-separated list matches if any tag does, because
 the hosting proxy compresses the body and then sends our tag back to the browser as `W/"…"`.
 
+### POST `/chat/message`: slot questions and tapped answers
+
+Both fields are inert until `SLOT_BUTTONS_ENABLED=true` (default off).
+
+- Response `question`: always present, `null` when the turn has no tappable question. Otherwise
+  `{"slot_type": "yes_no_unsure", "options": [{"id": "yes", "label": "Yes", "text": "Yes."}, ...]}`
+  with options `yes`, `no`, `unsure` in that order. The question text itself is the assistant
+  message; it is not stored on the message, so a reload shows the text without buttons.
+- Request `answer` (optional): `{"slot_type": "yes_no_unsure", "option_id": "yes"}`. `content`
+  must equal that option's `text`. A tap that does not match the table, or one sent while the flag
+  is off, is handled as typed text. `pain_band`, `onset` and `duration` are reserved and rejected (422).
+
+Settings: `FOLLOWUP_STYLE` (`legacy` default, or `natural`: one question per turn) and
+`SLOT_BUTTONS_ENABLED`. With both off, prompts, tools and responses are unchanged.
+
+Guest events written by the server only, closed ids, never message text: `slot_asked`
+(`slot_type`) and `answer_tapped` (`slot_type`, `option_id`). They cannot be posted to `/events`.
+
 ### POST `/chat/message` when the server is busy
 
 Past `MAX_TURNS_IN_FLIGHT` turns in flight in a process, a turn is refused at once with
