@@ -153,6 +153,33 @@ Response 200:
 | 502 | No candidate could be routed |
 | 503 | Routing not configured, or the facility list is not loaded |
 
+### POST `/geocode`
+
+Turns an address typed on the landing page into a point. Public: no guest id and no sign-in.
+Off (404 `disabled`) unless `LOOKUP_ENABLED` is true; `/config` reports it as `lookup_enabled`.
+Results are cached 30 days (a miss for an unknown address, 1 hour). Only cache misses cost a
+Geoapify credit, up to `LOOKUP_DAILY_CAP` per UTC day; cached answers still resolve past the cap.
+The query text is never logged or stored.
+
+**Rate limit:** 20 per IP per 60 s (`RATE_LIMIT_LOOKUP_IP`).
+
+Request: `{ "text": "100 Queen St W" }` (1 to 120 characters, no control characters).
+
+Response 200: `{ "lat": 43.6525, "lng": -79.3841, "label": "100 Queen St W, Toronto, ON" }`
+
+Errors, each with body `{ "code": ... }`:
+
+| Status | `code` | When |
+|---|---|---|
+| 404 | `disabled` | Lookup is off |
+| 404 | `not_found` | No result inside `LOOKUP_BBOX` |
+| 422 | none (validation) | Empty, too long, control characters, or only punctuation |
+| 429 | `busy` | Per-IP limit; `Retry-After` is set |
+| 429 | `daily_cap` | Daily credit cap reached and the address is not cached |
+| 503 | `unavailable` | Geoapify failed or Redis is unreachable on a miss |
+
+---
+
 ### POST `/events`
 
 Guest-only measurement events. Body:
@@ -249,6 +276,11 @@ one `env_setting_invalid` warning.
 | `DEMO_DB_POOL_TIMEOUT_SECONDS` | 5 (1 to 60) | How long a request waits for a free connection |
 | `RATE_LIMIT_CHAT_GUEST`, `RATE_LIMIT_CHAT_IP` | 10, 30 | Chat messages per guest and per IP per 10 minutes |
 | `RATE_LIMIT_ROUTES_GUEST`, `RATE_LIMIT_ROUTES_IP` | 60, 180 | Route requests per guest and per IP per 10 minutes |
+| `LOOKUP_ENABLED` | off | Turns on `POST /geocode` and the landing page lookup box |
+| `LOOKUP_DAILY_CAP` | 1000 (1 or more) | Geoapify credits the lookup may spend per UTC day |
+| `LOOKUP_BBOX` | `-80.2,43.4,-78.8,44.1` | Lookup area, lng/lat min then max |
+| `LOOKUP_CALLER_SALT` | none | Salt for the daily caller hash in `lookup_events`; unset skips recording |
+| `RATE_LIMIT_LOOKUP_IP` | 20 | Lookups per IP per 60 s |
 | `LLM_TIMEOUT_SECONDS` | 30 (1 to 300) | Timeout of one provider call |
 | `LLM_PROVIDER` | `groq` | Single provider: `groq`, `openai` or `anthropic` |
 | `LLM_PROVIDER_CHAIN` | unset | Ordered fallback, for example `groq,openai,anthropic`. Wins over `LLM_PROVIDER` |

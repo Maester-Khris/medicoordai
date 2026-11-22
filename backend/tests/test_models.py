@@ -131,3 +131,18 @@ def test_mode_changed_duration_is_bounded(duration: int) -> None:
 def test_duration_is_rejected_on_route_drawn() -> None:
     with pytest.raises(ValidationError):
         GuestEventRequest(type="route_drawn", session_id=_SID, mode="car", duration_ms=5)
+
+
+def test_geocode_request_strips_and_validates_text() -> None:
+    from models import GeocodeRequest
+
+    assert GeocodeRequest(text="  100 Queen St W ").text == "100 Queen St W"
+    for bad in ("", "   ", "x" * 121, "a\x00b"):
+        with pytest.raises(ValidationError):
+            GeocodeRequest(text=bad)
+
+
+def test_app_config_serializes_lookup_enabled() -> None:
+    cfg = AppConfig(demo_mode=True, starter_prompts=[], downtown_fallback={"lat": 1.0, "lng": 2.0},
+                    modes_enabled=["car"], lookup_enabled=True)
+    assert cfg.model_dump()["lookup_enabled"] is True
