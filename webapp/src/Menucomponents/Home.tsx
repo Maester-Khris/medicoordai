@@ -1,8 +1,9 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { Facility, Message, Session, ConversationsCache } from '@shared/types'
 import type { SendResult } from '../hooks/useConversations'
 import { MapPanel } from '../components/map'
 import { ChatPanel } from './subcomponent/ChatPanel'
+import { CollapsedChatEntry } from './subcomponent/CollapsedChatEntry'
 import { LoginModal } from '../components/auth/LoginModal'
 import { UserMenu } from '../components/auth/UserMenu'
 import { WebNavBar } from '../components/WebNavBar'
@@ -10,6 +11,8 @@ import { useAuth } from '../auth/useAuth'
 import { useProfile } from '../hooks/useProfile'
 import { useGeolocation } from '../hooks/useGeolocation'
 import { useTriageState } from '../hooks/useTriageState'
+import { readLookupAnchor } from '../lib/lookupAnchor'
+import { initialChatOpen } from '../lib/chatLayout'
 
 interface HomeProps {
   facilities: Facility[]
@@ -38,6 +41,17 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
   const [sessionKey, setSessionKey] = useState(0)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [modalTab, setModalTab] = useState<"signin" | "signup">("signin")
+  const [chatOpen, setChatOpen] = useState(() => initialChatOpen(readLookupAnchor()))
+  const chatWrapperRef = useRef<HTMLDivElement>(null)
+  const prevChatOpenRef = useRef(chatOpen)
+
+  useEffect(() => {
+    // Move keyboard focus into the chat input only when opening from the collapsed rail.
+    if (chatOpen && !prevChatOpenRef.current) {
+      chatWrapperRef.current?.querySelector<HTMLElement>('textarea, input')?.focus()
+    }
+    prevChatOpenRef.current = chatOpen
+  }, [chatOpen])
 
   const handleNewConversation = () => {
     triageReset()
@@ -96,8 +110,14 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
       {/* Body — sidebar left (40%) + map right (60%) */}
       <div className="flex flex-1 overflow-hidden" style={{ padding: '12px 16px 12px', gap: 12 }}>
 
+        {!chatOpen && <CollapsedChatEntry onOpen={() => setChatOpen(true)} />}
+
         {/* Chat sidebar — LEFT, 25% */}
-        <div className="flex-[1] overflow-hidden relative min-w-[260px]" style={GLASS_PANEL}>
+        <div
+          ref={chatWrapperRef}
+          className="flex-[1] overflow-hidden relative min-w-[260px] motion-safe:transition-[flex] motion-safe:duration-200"
+          style={chatOpen ? GLASS_PANEL : { ...GLASS_PANEL, display: 'none' }}
+        >
           <ChatPanel
             key={sessionKey}
             user={user}
@@ -122,6 +142,8 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
             facilities={facilities}
             facilitiesLoading={facilitiesLoading}
             triage={triage}
+            // Opening the chat narrows the map; Leaflet only notices a size change when told.
+            sizeVersion={chatOpen ? 1 : 0}
             onClear={handleNewConversation}
             onModeChange={mode => { void changeMode(mode) }}
           />
