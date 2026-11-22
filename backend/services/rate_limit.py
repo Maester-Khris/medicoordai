@@ -24,6 +24,9 @@ IP_LIMIT = 30
 ROUTES_GUEST_LIMIT = 60
 ROUTES_IP_LIMIT = 180
 LLM_BUSY_RETRY_SECONDS = 60
+# Public address lookup: a typist retries within seconds, so a minute-long window recovers faster than 600 s.
+LOOKUP_WINDOW_SECONDS = 60
+LOOKUP_IP_LIMIT = 20
 
 
 def client_ip(request: Request) -> str:
@@ -40,18 +43,24 @@ def client_ip(request: Request) -> str:
 _BUCKET_SETTINGS: dict[str, tuple[str, int, str, int]] = {
     "chat": ("RATE_LIMIT_CHAT_GUEST", GUEST_LIMIT, "RATE_LIMIT_CHAT_IP", IP_LIMIT),
     "routes": ("RATE_LIMIT_ROUTES_GUEST", ROUTES_GUEST_LIMIT, "RATE_LIMIT_ROUTES_IP", ROUTES_IP_LIMIT),
+    "lookup": ("", 0, "RATE_LIMIT_LOOKUP_IP", LOOKUP_IP_LIMIT),  # no guest: the route is public
 }
+
+
+def window_seconds(bucket: str) -> int:
+    return LOOKUP_WINDOW_SECONDS if bucket == "lookup" else WINDOW_SECONDS
 
 
 def limits_for(bucket: str) -> tuple[int, int]:
     """(guest limit, IP limit) for a bucket: the constants above unless the environment overrides
     them. The overrides exist for load tests on staging; guests keep the defaults."""
     guest_setting, guest_default, ip_setting, ip_default = _BUCKET_SETTINGS.get(bucket, _BUCKET_SETTINGS["chat"])
-    return env_int(guest_setting, guest_default), env_int(ip_setting, ip_default)
+    guest_limit = env_int(guest_setting, guest_default) if guest_setting else guest_default
+    return guest_limit, env_int(ip_setting, ip_default)
 
 
 def check_rate_limit(
-    guest_id: str,
+    guest_id: str | None,
     ip: str,
     now: float | None = None,
     *,
@@ -67,17 +76,17 @@ def check_rate_limit(
     guest_limit = default_guest_limit if guest_limit is None else guest_limit
     ip_limit = default_ip_limit if ip_limit is None else ip_limit
     now = time.time() if now is None else now
-    window = int(now // WINDOW_SECONDS)
+    seconds = window_seconds(bucket)
+    window = int(now // seconds)
     ip_hash = hashlib.sha256(ip.encode()).hexdigest()[:32]
-    limits = [
-        (f"rl:{bucket}:guest:{guest_id}:{window}", guest_limit),
-        (f"rl:{bucket}:ip:{ip_hash}:{window}", ip_limit),
-    ]
+    limits = [(f"rl:{bucket}:ip:{ip_hash}:{window}", ip_limit)]
+    if guest_id is not None:
+        limits.insert(0, (f"rl:{bucket}:guest:{guest_id}:{window}", guest_limit))
     try:
         pipe = redis_client.pipeline()
         for key, _ in limits:
             pipe.incr(key)
-            pipe.expire(key, WINDOW_SECONDS)
+            pipe.expire(key, seconds)
         counts = pipe.execute()[0::2]
     except Exception as exc:
         logger.warning("rate_limit_unavailable", extra={"error_type": type(exc).__name__})
@@ -85,7 +94,7 @@ def check_rate_limit(
         return None
 
     if any(count > limit for count, (_, limit) in zip(counts, limits)):
-        return WINDOW_SECONDS - int(now % WINDOW_SECONDS)
+        return seconds - int(now % seconds)
     return None
 
 

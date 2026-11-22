@@ -160,3 +160,35 @@ def test_explicit_limits_win_over_the_environment(fake_redis, monkeypatch: pytes
 
 def test_an_unknown_bucket_uses_the_chat_limits() -> None:
     assert rate_limit.limits_for("something-else") == rate_limit.limits_for("chat")
+
+
+def test_lookup_bucket_allows_20_then_refuses_per_minute(fake_redis, monkeypatch) -> None:
+    monkeypatch.delenv("RATE_LIMIT_LOOKUP_IP", raising=False)
+    for _ in range(20):
+        assert rate_limit.check_rate_limit(None, "2.2.2.2", now=30.0, bucket="lookup") is None
+    retry = rate_limit.check_rate_limit(None, "2.2.2.2", now=30.0, bucket="lookup")
+    assert retry is not None and 1 <= retry <= 60
+
+
+def test_lookup_window_rolls_after_60_seconds(fake_redis, monkeypatch) -> None:
+    monkeypatch.delenv("RATE_LIMIT_LOOKUP_IP", raising=False)
+    for _ in range(21):
+        rate_limit.check_rate_limit(None, "3.3.3.3", now=0.0, bucket="lookup")
+    assert rate_limit.check_rate_limit(None, "3.3.3.3", now=61.0, bucket="lookup") is None
+
+
+def test_none_guest_id_counts_only_the_ip_key(fake_redis) -> None:
+    rate_limit.check_rate_limit(None, "4.4.4.4", now=0.0, bucket="lookup")
+    assert len(fake_redis.counts) == 1
+    assert all(":ip:" in key for key in fake_redis.counts)
+
+
+def test_lookup_keys_expire_after_their_own_window(fake_redis) -> None:
+    rate_limit.check_rate_limit(None, "5.5.5.5", now=0.0, bucket="lookup")
+    assert set(fake_redis.ttls.values()) == {60}
+
+
+def test_chat_and_routes_windows_stay_600_seconds(fake_redis) -> None:
+    assert rate_limit.window_seconds("chat") == 600
+    assert rate_limit.window_seconds("routes") == 600
+    assert rate_limit.window_seconds("lookup") == 60
