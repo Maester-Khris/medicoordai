@@ -9,6 +9,7 @@ import { cnTowerPos, cartoTileUrl, INACTIVE_TRIAGE, buildTriageCandidates } from
 import { cnTowerIcon, userIcon, manualPinIcon } from './config/icons'
 import { useGeolocation } from '../../hooks/useGeolocation'
 import { useAnchor } from '../../hooks/useAnchor'
+import { LOOKUP_PROXIMITY, readLookupAnchor } from '../../lib/lookupAnchor'
 import { useProximitySearch } from '../../hooks/useProximitySearch'
 import { useMap } from 'react-leaflet'
 import { type CategoryFilter, FILTER_OPTIONS } from './config/categories'
@@ -65,11 +66,14 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
 
   const [openNow, setOpenNow] = useState(false)
   const [waitTime, setWaitTime] = useState<string>('all')
-  const [proximity, setProximity] = useState<string>('all')
+  // Read once: the landing page lookup opens the map on a pin, later URL changes do not move it.
+  const [lookupAnchor] = useState(readLookupAnchor)
+  // A pin from the lookup starts with a radius: that is what centres the map there and lists nearby care.
+  const [proximity, setProximity] = useState<string>(lookupAnchor ? LOOKUP_PROXIMITY : 'all')
   const [open24h, setOpen24h] = useState(false)
   const [openWeekends, setOpenWeekends] = useState(false)
 
-  const { anchor, manualPin, placePin, clearPin } = useAnchor(geo.coords)
+  const { anchor, manualPin, placePin, clearPin } = useAnchor(geo.coords, lookupAnchor)
   const { results: proximityResults, loading: proximityLoading } = useProximitySearch(anchor, proximity, categoryFilter)
 
   const distanceMap = useMemo<Map<string, number>>(
