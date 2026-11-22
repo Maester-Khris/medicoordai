@@ -8,15 +8,18 @@ from config import (
     llm_conversation_token_cap,
     llm_provider_chain,
     emergency_mismatch_mode,
+    followup_style,
     groundedness_guard_mode,
     llm_retry_attempts,
     red_flag_floor_mode,
+    slot_buttons_enabled,
 )
 from graph.base import GraphContextProvider
 from graph.factory import get_graph_provider
 from llm.base import BaseLLMClient, LLMMessage, LLMResponse
 from llm.spend import SpendStore, conversation_cap_reached
-from llm.tools import ALL_TOOLS, TRIAGE_RESPONSE
+from llm.tools import ALL_TOOLS, ASK_SLOT, TRIAGE_RESPONSE
+from services.slots import build_question, has_single_question
 
 VALID_SEVERITIES = frozenset(TRIAGE_RESPONSE.parameters["severity"]["enum"])  # routine | moderate | urgent | emergent
 from metrics import LLM_CAP_REACHED
@@ -215,7 +218,7 @@ class _TurnContext:
     user_texts: list[str] = field(default_factory=list)  # every message the patient has sent, current last
 
 
-def _followup(text: str, ctx: _TurnContext) -> dict:
+def _followup(text: str, ctx: _TurnContext, question: dict | None = None) -> dict:
     """A turn that asks for more information. Past the cap there is nothing left to ask with."""
     return {
         "response": CAPPED_NO_RESULT if ctx.capped else text,
@@ -226,7 +229,28 @@ def _followup(text: str, ctx: _TurnContext) -> dict:
         "turn_type": "followup",
         "cap_reached": ctx.capped,
         "tokens_used": ctx.tokens_used,
+        "question": None if ctx.capped else question,
     }
+
+
+def _slot_question(text: str | None, tool_calls: list[dict]) -> dict | None:
+    """The tappable question for this turn, or None when the model's output is not safe to turn into buttons.
+
+    The model's output is untrusted: the slot must be in the closed table, the text must hold exactly one
+    question, and the arguments must parse. Anything else is a plain typed question.
+    """
+    if not text or not has_single_question(text):
+        return None
+    for call in tool_calls:
+        if call["name"] != ASK_SLOT.name:
+            continue
+        try:
+            slot_type = json.loads(call["arguments"]).get("slot_type", "")
+        except (ValueError, AttributeError):
+            return None
+        question = build_question(slot_type if isinstance(slot_type, str) else "")
+        return question.model_dump() if question else None
+    return None
 
 
 class LLMAgent:
@@ -360,7 +384,7 @@ class LLMAgent:
         self, user_message: str, history: list[dict],
         user_profile: dict | None = None,
     ) -> list[LLMMessage]:
-        system_prompt = build_system_prompt(self._max_followups)
+        system_prompt = build_system_prompt(self._max_followups, followup_style(), slot_buttons_enabled())
         if user_profile and user_profile.get("medical_chat_opt_in"):
             medical_block = build_medical_context_block(
                 allergies=user_profile.get("allergies"),
@@ -412,7 +436,7 @@ class LLMAgent:
         resp = await self._chat(
             ctx,
             messages=messages,
-            tools=ALL_TOOLS,
+            tools=[*ALL_TOOLS, ASK_SLOT] if slot_buttons_enabled() else ALL_TOOLS,
             temperature=self._temperature,
             stop=self._stop_sequences,
             force_tool=force_tool,
@@ -448,6 +472,11 @@ class LLMAgent:
                         return _followup(resp.content or "Could you tell me more about your symptoms?", ctx)
 
                     return await self._handle_triage(tool_call, messages, lat, lng, user_turns, ctx)
+            if any(c["name"] == ASK_SLOT.name for c in resp.tool_calls):
+                # No triage_response in this turn (it would have returned above), so this is a follow-up.
+                # With the flag off the call is ignored: the text goes out as a typed question.
+                question = _slot_question(resp.content, resp.tool_calls) if slot_buttons_enabled() else None
+                return _followup(resp.content or "Could you tell me more about your symptoms?", ctx, question)
             logger.warning("unexpected_tool_call")
             return _followup("I need a bit more information. Can you describe your symptoms?", ctx)
 
