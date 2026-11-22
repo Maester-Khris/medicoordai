@@ -684,3 +684,83 @@ class TestHistoryComesFromTheStore:
             assert client.get("/chat/sessions").status_code == 200
             assert client.get("/chat/sessions").status_code == 200
         assert read.call_count == 2
+
+
+# ── Slot questions and tapped answers ─────────────────────────────────────────
+
+_QUESTION = {"slot_type": "yes_no_unsure", "options": [
+    {"id": "yes", "label": "Yes", "text": "Yes."}, {"id": "no", "label": "No", "text": "No."},
+    {"id": "unsure", "label": "Not sure", "text": "I'm not sure."}]}
+_TAP = {"slot_type": "yes_no_unsure", "option_id": "yes"}
+
+
+def _slot_turn(result_extra: dict, content: str = "hi", answer: dict | None = None, guest: bool = True):
+    """One /chat/message turn with the agent replying `result_extra`; returns (response, record_slot_event mock)."""
+    agent = MagicMock()
+    agent.respond = AsyncMock(return_value={
+        "response": "Does it hurt?", "severity": None, "reasoning": None, "recommended_facility": None,
+        "nearby_facilities": [], "turn_type": "followup", **result_extra,
+    })
+    body = {"session_id": FAKE_SESSION_ID, "content": content, **({"answer": answer} if answer else {})}
+    client = _guest_client() if guest else TestClient(_make_test_app())
+    with patch("routers.chat.check_rate_limit", return_value=None), \
+         patch("routers.chat.add_message", side_effect=[_msg("user"), _msg("assistant")]), \
+         patch("routers.chat.get_agent", return_value=agent), \
+         patch("db.supabase_select", return_value=None), \
+         patch("routers.chat.guest_store.record_slot_event") as record:
+        return client.post("/chat/message", json=body), record, agent
+
+
+class TestSlotQuestions:
+    def test_a_valid_tap_records_answer_tapped_and_the_agent_gets_the_text(self, monkeypatch):
+        monkeypatch.setenv("SLOT_BUTTONS_ENABLED", "true")
+        resp, record, agent = _slot_turn({}, content="Yes.", answer=_TAP)
+        assert resp.status_code == 200
+        record.assert_called_once_with(FAKE_USER_ID_STR, "answer_tapped", FAKE_SESSION_ID, "yes_no_unsure", "yes")
+        assert agent.respond.call_args.kwargs["user_message"] == "Yes."
+
+    @pytest.mark.parametrize("content,answer", [
+        ("Yes", _TAP),  # text does not match the option
+        ("Yes.", {"slot_type": "yes_no_unsure", "option_id": "maybe"}),  # unknown option
+    ])
+    def test_a_tap_that_does_not_match_the_table_is_typed(self, monkeypatch, content, answer):
+        monkeypatch.setenv("SLOT_BUTTONS_ENABLED", "true")
+        resp, record, _ = _slot_turn({}, content=content, answer=answer)
+        assert resp.status_code == 200
+        record.assert_not_called()
+
+    def test_a_tap_while_the_flag_is_off_is_typed(self, monkeypatch):
+        monkeypatch.delenv("SLOT_BUTTONS_ENABLED", raising=False)
+        resp, record, _ = _slot_turn({}, content="Yes.", answer=_TAP)
+        assert resp.status_code == 200
+        record.assert_not_called()
+
+    def test_a_response_with_a_question_records_slot_asked(self, monkeypatch):
+        monkeypatch.setenv("SLOT_BUTTONS_ENABLED", "true")
+        resp, record, _ = _slot_turn({"question": _QUESTION})
+        assert resp.json()["question"] == _QUESTION
+        record.assert_called_once_with(FAKE_USER_ID_STR, "slot_asked", FAKE_SESSION_ID, "yes_no_unsure", None)
+
+    def test_the_question_key_is_always_present_and_null_without_one(self):
+        resp, record, _ = _slot_turn({})
+        assert resp.json()["question"] is None
+        record.assert_not_called()
+
+    def test_non_guest_actors_record_no_events(self, monkeypatch):
+        monkeypatch.setenv("SLOT_BUTTONS_ENABLED", "true")
+        resp, record, _ = _slot_turn({"question": _QUESTION}, content="Yes.", answer=_TAP, guest=False)
+        assert resp.status_code == 200 and resp.json()["question"] == _QUESTION
+        record.assert_not_called()
+
+    def test_an_event_write_failure_never_fails_the_request(self, monkeypatch):
+        monkeypatch.setenv("SLOT_BUTTONS_ENABLED", "true")
+        agent = MagicMock()
+        agent.respond = AsyncMock(return_value={
+            "response": "Does it hurt?", "severity": None, "reasoning": None, "recommended_facility": None,
+            "nearby_facilities": [], "turn_type": "followup", "question": _QUESTION})
+        with patch("routers.chat.check_rate_limit", return_value=None), \
+             patch("routers.chat.add_message", side_effect=[_msg("user"), _msg("assistant")]), \
+             patch("routers.chat.get_agent", return_value=agent), \
+             patch("routers.chat.guest_store.record_slot_event", side_effect=RuntimeError("db down")):
+            resp = _guest_client().post("/chat/message", json={"session_id": FAKE_SESSION_ID, "content": "hi"})
+        assert resp.status_code == 200 and resp.json()["question"] == _QUESTION

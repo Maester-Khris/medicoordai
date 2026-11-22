@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 import config
 from middleware.auth import get_actor
 from services import admission, guest_store
+from services.slots import is_valid_tap
 from services.rate_limit import LLM_BUSY_RETRY_SECONDS, busy_response, check_rate_limit, client_ip
 from models import CreateSessionRequest, SendMessageRequest
 from services.chat import (
@@ -48,6 +49,20 @@ async def _record_guest_event(actor: object, event_type: str, session_id: str) -
         return
     try:
         await run_in_threadpool(guest_store.record_event, str(actor.id), event_type, session_id)  # type: ignore[attr-defined]
+    except Exception as exc:
+        logger.warning("guest_event_failed", extra={"event_type": event_type, "error_type": type(exc).__name__})
+
+
+async def _record_slot_event(
+    actor: object, event_type: str, session_id: str, slot_type: str, option_id: str | None = None
+) -> None:
+    """Best-effort, like _record_guest_event: closed ids only, and a failed write never fails the turn."""
+    if not _is_guest(actor):
+        return
+    try:
+        await run_in_threadpool(
+            guest_store.record_slot_event, str(actor.id), event_type, session_id, slot_type, option_id  # type: ignore[attr-defined]
+        )
     except Exception as exc:
         logger.warning("guest_event_failed", extra={"event_type": event_type, "error_type": type(exc).__name__})
 
@@ -142,6 +157,11 @@ async def _run_turn(
     except guest_store.SessionNotFound:
         raise HTTPException(404, "Session not found") from None
 
+    # A tap is ordinary text to the agent. It is counted only when it matches the closed table,
+    # and never while the buttons are off: anything else is just a typed answer.
+    if body.answer and config.slot_buttons_enabled() and is_valid_tap(body.answer, body.content):
+        await _record_slot_event(current_user, "answer_tapped", session_id, body.answer.slot_type, body.answer.option_id)
+
     try:
         user_profile: dict | None = None
         if not _is_guest(current_user):
@@ -207,6 +227,10 @@ async def _run_turn(
     if triage and triage["recommended_facility"]:
         await _record_guest_event(current_user, "recommendation_shown", session_id)
 
+    question = result.get("question")
+    if question:
+        await _record_slot_event(current_user, "slot_asked", session_id, question["slot_type"])
+
     if (
         triage
         and triage["recommended_facility"]
@@ -216,7 +240,7 @@ async def _run_turn(
             log_routing_comparison, body.lat, body.lng, triage["recommended_facility"],
         )
 
-    return _ser({"user_message": user_msg, "assistant_message": assistant_msg, "triage": triage})
+    return _ser({"user_message": user_msg, "assistant_message": assistant_msg, "triage": triage, "question": question})
 
 
 @router.post("/message", response_model=None)
