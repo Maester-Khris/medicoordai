@@ -1,6 +1,7 @@
 import L from 'leaflet'
 import { Marker, Popup } from 'react-leaflet'
-import type { MutableRefObject } from 'react'
+import { useEffect, useRef } from 'react'
+import type { MutableRefObject, ReactNode } from 'react'
 import type { Facility, FacilityCandidate } from '../../../../../shared/types'
 import { getFacilityIcon } from '../config/icons'
 import { UnifiedFacilityPopup } from './UnifiedFacilityPopup'
@@ -11,9 +12,40 @@ interface FacilityMarkerLayerProps {
   triageCandidates:    FacilityCandidate[]
   pinnedIdRef:         MutableRefObject<string | null>
   distanceMap?:        Map<string, number>
+  /** Ids whose popup opens on arrival and stays open (the nearest places of a lookup). */
+  openIds?:            ReadonlySet<string>
 }
 
-export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pinnedIdRef, distanceMap }: FacilityMarkerLayerProps) {
+interface MarkerHandlers {
+  mouseover(e: L.LeafletMouseEvent): void
+  mouseout(e: L.LeafletMouseEvent): void
+  click(): void
+  popupclose(): void
+}
+
+interface OpenableMarkerProps {
+  position:      [number, number]
+  icon:          L.DivIcon
+  eventHandlers: MarkerHandlers
+  openOnMount:   boolean
+  children:      ReactNode
+}
+
+// A marker whose popup opens once on mount and does not close when the map is clicked or another popup opens,
+// so several can be open at the same time. Other markers keep the normal single-popup behaviour.
+function OpenableMarker({ position, icon, eventHandlers, openOnMount, children }: OpenableMarkerProps) {
+  const markerRef = useRef<L.Marker>(null)
+  useEffect(() => {
+    if (openOnMount) markerRef.current?.openPopup()
+  }, [openOnMount])
+  return (
+    <Marker ref={markerRef} position={position} icon={icon} eventHandlers={eventHandlers}>
+      {children}
+    </Marker>
+  )
+}
+
+export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pinnedIdRef, distanceMap, openIds }: FacilityMarkerLayerProps) {
   const { activeTriage, recommendedId, isMobile } = useMapContext()
 
   const facilityHandlers = (id: string) => ({
@@ -24,7 +56,7 @@ export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pin
       }
     },
     mouseout(e: L.LeafletMouseEvent) {
-      if (!isMobile && pinnedIdRef.current !== id) e.target.closePopup()
+      if (!isMobile && pinnedIdRef.current !== id && !openIds?.has(id)) e.target.closePopup()
     },
     click() {
       pinnedIdRef.current = id
@@ -60,28 +92,34 @@ export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pin
 
   return (
     <>
-      {displayedFacilities.map(facility => (
-        <Marker
-          key={facility.id ?? facility.name}
-          position={[facility.lat, facility.lng]}
-          icon={getFacilityIcon(facility, null, false)}
-          eventHandlers={facilityHandlers(facility.id ?? facility.name)}
-        >
-          <Popup>
-            <UnifiedFacilityPopup
-              name={facility.name}
-              category={facility.category}
-              address={facility.address}
-              phone={facility.phone}
-              weekday_hours={facility.weekday_hours}
-              wait_minutes={facility.wait_minutes}
-              raw_wait={facility.raw_wait}
-              predicted={facility.predicted}
-              distanceKm={facility.id ? distanceMap?.get(facility.id) : undefined}
-            />
-          </Popup>
-        </Marker>
-      ))}
+      {displayedFacilities.map(facility => {
+        const id = facility.id ?? facility.name
+        const isOpen = openIds?.has(id) ?? false
+        const popupProps = isOpen ? { autoClose: false, closeOnClick: false, autoPan: false } : {}
+        return (
+          <OpenableMarker
+            key={`${id}:${isOpen}`}
+            position={[facility.lat, facility.lng]}
+            icon={getFacilityIcon(facility, null, false)}
+            eventHandlers={facilityHandlers(id)}
+            openOnMount={isOpen}
+          >
+            <Popup {...popupProps}>
+              <UnifiedFacilityPopup
+                name={facility.name}
+                category={facility.category}
+                address={facility.address}
+                phone={facility.phone}
+                weekday_hours={facility.weekday_hours}
+                wait_minutes={facility.wait_minutes}
+                raw_wait={facility.raw_wait}
+                predicted={facility.predicted}
+                distanceKm={facility.id ? distanceMap?.get(facility.id) : undefined}
+              />
+            </Popup>
+          </OpenableMarker>
+        )
+      })}
     </>
   )
 }

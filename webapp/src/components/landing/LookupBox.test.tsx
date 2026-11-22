@@ -13,7 +13,12 @@ let host: HTMLDivElement | null = null
 
 function Landed(): JSX.Element {
   const location = useLocation()
-  return <p data-testid="landed">{location.pathname + location.search}</p>
+  return (
+    <>
+      <p data-testid="landed">{location.pathname + location.search}</p>
+      <p data-testid="state">{JSON.stringify(location.state)}</p>
+    </>
+  )
 }
 
 function mount(): HTMLDivElement {
@@ -89,6 +94,17 @@ describe('LookupBox', () => {
     const landed = el.querySelector('[data-testid=landed]')!.textContent!
     expect(landed).toBe('/app?lat=43.6532&lng=-79.3832')
     expect(decodeURIComponent(landed)).not.toContain('Secret')
+  })
+
+  it('carries the geocoder label in navigation state, not in the URL', async () => {
+    reply(200, { lat: 43.653212, lng: -79.38321, label: 'Danforth Ave, Toronto' })
+    const el = mount()
+    await type(el, TYPED)
+    await submit(el)
+    expect(JSON.parse(el.querySelector('[data-testid=state]')!.textContent!)).toEqual({ label: 'Danforth Ave, Toronto' })
+    const landed = decodeURIComponent(el.querySelector('[data-testid=landed]')!.textContent!)
+    expect(landed).not.toContain('Danforth')
+    expect(landed).not.toContain('Secret')
   })
 
   it('disables the button while a lookup is in flight', async () => {

@@ -35,7 +35,8 @@ export const LookupBox = memo(function LookupBox() {
     void submit(trimmed).then((result) => {
       if (result) {
         // Only 4-decimal coordinates reach the URL so the typed address never appears there.
-        navigate(lookupUrl(result.lat, result.lng))
+        // The place name travels in navigation state for the pin label, deliberately not in the URL.
+        navigate(lookupUrl(result.lat, result.lng), { state: { label: result.label } })
       }
     })
   }

@@ -16,10 +16,10 @@ export function useProximitySearch(
   categoryFilter: string,   // 'all' | 'hospital' | 'ambulatory' | 'residential'
 ): UseProximitySearchResult {
   const [results, setResults] = useState<NearbyFacility[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError]     = useState<string | null>(null)
-
   const radiusM = PROXIMITY_OPTIONS.find(opt => opt.value === proximity)?.radiusM
+  // Loading from the first render when a radius is asked for, so no empty result is shown before the fetch starts.
+  const [loading, setLoading] = useState(radiusM !== undefined)
+  const [error, setError]     = useState<string | null>(null)
 
   useEffect(() => {
     if (radiusM === undefined) {

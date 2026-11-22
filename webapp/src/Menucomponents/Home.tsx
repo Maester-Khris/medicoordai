@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
-import type { Facility, Message, Session, ConversationsCache } from '@shared/types'
+import { useLocation } from 'react-router-dom'
+import type { Facility, Message, Session, ConversationsCache, GeocodeResult } from '@shared/types'
 import type { SendResult } from '../hooks/useConversations'
 import { MapPanel } from '../components/map'
 import { ChatPanel } from './subcomponent/ChatPanel'
@@ -11,8 +12,9 @@ import { useAuth } from '../auth/useAuth'
 import { useProfile } from '../hooks/useProfile'
 import { useGeolocation } from '../hooks/useGeolocation'
 import { useTriageState } from '../hooks/useTriageState'
-import { readLookupAnchor } from '../lib/lookupAnchor'
+import { lookupUrl, readLookupAnchor, type LookupAnchor } from '../lib/lookupAnchor'
 import { initialChatOpen } from '../lib/chatLayout'
+import { readPinLabel } from '../lib/nearestFirst'
 
 interface HomeProps {
   facilities: Facility[]
@@ -41,9 +43,21 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
   const [sessionKey, setSessionKey] = useState(0)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [modalTab, setModalTab] = useState<"signin" | "signup">("signin")
-  const [chatOpen, setChatOpen] = useState(() => initialChatOpen(readLookupAnchor()))
+  const location = useLocation()
+  const [lookupPin, setLookupPin] = useState<LookupAnchor | null>(readLookupAnchor)
+  const [lookupLabel, setLookupLabel] = useState<string | null>(() => readPinLabel(location.state))
+  const [chatOpen, setChatOpen] = useState(() => initialChatOpen(lookupPin))
   const chatWrapperRef = useRef<HTMLDivElement>(null)
   const prevChatOpenRef = useRef(chatOpen)
+
+  const handleAddressChange = (result: GeocodeResult): void => {
+    setLookupPin({ lat: result.lat, lng: result.lng })
+    setLookupLabel(result.label)
+    // Update the browser URL to the rounded coordinates without reloading or putting typed text in the URL.
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ label: result.label }, '', lookupUrl(result.lat, result.lng))
+    }
+  }
 
   useEffect(() => {
     // Move keyboard focus into the chat input only when opening from the collapsed rail.
@@ -110,7 +124,13 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
       {/* Body — sidebar left (40%) + map right (60%) */}
       <div className="flex flex-1 overflow-hidden" style={{ padding: '12px 16px 12px', gap: 12 }}>
 
-        {!chatOpen && <CollapsedChatEntry onOpen={() => setChatOpen(true)} />}
+        {!chatOpen && (
+          <CollapsedChatEntry
+            onOpen={() => setChatOpen(true)}
+            onAddressChange={handleAddressChange}
+            currentLabel={lookupLabel}
+          />
+        )}
 
         {/* Chat sidebar — LEFT, 25% */}
         <div
@@ -132,6 +152,7 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
             onModeChange={mode => { void changeMode(mode) }}
             onSelectFacility={selectFacility}
             onNewConversation={handleNewConversation}
+            onCollapse={() => setChatOpen(false)}
             busyUntil={busyUntil}
           />
         </div>
@@ -142,10 +163,12 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
             facilities={facilities}
             facilitiesLoading={facilitiesLoading}
             triage={triage}
-            // Opening the chat narrows the map; Leaflet only notices a size change when told.
+            // Opening or collapsing the chat changes the map width; Leaflet only notices when told.
             sizeVersion={chatOpen ? 1 : 0}
             onClear={handleNewConversation}
             onModeChange={mode => { void changeMode(mode) }}
+            lookupAnchorOverride={lookupPin}
+            lookupLabelOverride={lookupLabel}
           />
         </div>
       </div>
