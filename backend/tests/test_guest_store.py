@@ -214,3 +214,47 @@ def test_mode_changed_repeats_but_route_drawn_does_not(guest) -> None:
         {"type": "mode_changed", "mode": "bike", "duration_ms": 900},
         {"type": "mode_changed", "mode": "walk", "duration_ms": 450},
     ]
+
+
+def test_slot_asked_stores_the_slot_type_with_no_option(guest) -> None:
+    gid = guest()
+    session = guest_store.create_session(gid, "pytest-slot-asked")
+    assert guest_store.record_slot_event(gid, "slot_asked", session["id"], "yes_no_unsure") is True
+    row = demo_db.fetch_one(
+        "select slot_type, option_id from events where session_id = %s and type = 'slot_asked'", (session["id"],)
+    )
+    assert row == {"slot_type": "yes_no_unsure", "option_id": None}
+
+
+def test_answer_tapped_stores_both_and_repeats_within_a_session(guest) -> None:
+    gid = guest()
+    session = guest_store.create_session(gid, "pytest-answer-tapped")
+    guest_store.record_slot_event(gid, "slot_asked", session["id"], "yes_no_unsure")
+    guest_store.record_slot_event(gid, "slot_asked", session["id"], "yes_no_unsure")
+    guest_store.record_slot_event(gid, "answer_tapped", session["id"], "yes_no_unsure", "yes")
+    guest_store.record_slot_event(gid, "answer_tapped", session["id"], "yes_no_unsure", "unsure")
+    rows = demo_db.fetch_all(
+        "select type, slot_type, option_id from events where session_id = %s order by id", (session["id"],)
+    )
+    assert rows == [
+        {"type": "slot_asked", "slot_type": "yes_no_unsure", "option_id": None},
+        {"type": "slot_asked", "slot_type": "yes_no_unsure", "option_id": None},
+        {"type": "answer_tapped", "slot_type": "yes_no_unsure", "option_id": "yes"},
+        {"type": "answer_tapped", "slot_type": "yes_no_unsure", "option_id": "unsure"},
+    ]
+
+
+def test_slot_event_rejects_a_foreign_or_malformed_session(guest) -> None:
+    owner, intruder = guest(), guest()
+    session = guest_store.create_session(owner, "pytest-slot-foreign")
+    assert guest_store.record_slot_event(intruder, "slot_asked", session["id"], "yes_no_unsure") is False
+    assert guest_store.record_slot_event(owner, "slot_asked", "not-a-uuid", "yes_no_unsure") is False
+    assert demo_db.fetch_one("select count(*) as n from events where session_id = %s", (session["id"],)) == {"n": 0}
+
+
+def test_route_drawn_still_records_once_after_the_index_is_narrowed(guest) -> None:
+    gid = guest()
+    session = guest_store.create_session(gid, "pytest-route-once")
+    guest_store.record_event(gid, "route_drawn", session["id"], "car")
+    guest_store.record_event(gid, "route_drawn", session["id"], "bike")
+    assert demo_db.fetch_one("select count(*) as n from events where session_id = %s", (session["id"],)) == {"n": 1}
