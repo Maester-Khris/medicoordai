@@ -90,10 +90,11 @@ Ask at most two, and put them on separate lines.
 When you have enough information: call triage_response immediately.
 """
 _SLOT_BUTTONS_STYLE = """\
-- When your single question can be answered with yes, no or not sure, call ask_slot with slot_type \
-"yes_no_unsure" and put the question in its question argument: one short warm sentence with exactly \
-one question mark. You may also write it as your message. Never call ask_slot together with \
-triage_response, and never for a question that needs a longer answer (how long, how bad, describe it).
+- When your single question matches one of these, call ask_slot and put the question in its question \
+argument (one short warm sentence with exactly one question mark; you may also write it as your message): \
+slot_type "pain_band" for how bad or how severe the pain or symptom is; "duration" for how long it has \
+lasted; "onset" for when or how it started. Never call ask_slot together with triage_response, and never \
+for any other kind of question.
 """
 
 

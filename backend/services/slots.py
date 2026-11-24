@@ -2,6 +2,8 @@
 
 One dict is the only source of option ids, labels and canned texts; the agent, the route and
 the tests all read it, so a tap can be validated without trusting the client."""
+import re
+
 from models import AnswerOption, AnswerQuestion, TappedAnswer
 
 # slot type -> (id, label, canned text) in display order. This table is the single source of
@@ -62,3 +64,45 @@ def tool_question(raw: object) -> str | None:
         return None
     text = raw.strip()
     return text if text and len(text) <= MAX_QUESTION_CHARS and has_single_question(text) else None
+
+
+_QUOTES = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "\u202f": " ", "\u00a0": " "})
+_BAND_LIST = re.compile(r"\bmild,\s*moderate,?\s+or\s+severe\b")
+_LEAD = r"^(?:(?:and|so|okay|ok|thanks|well),?\s+)?"
+# When or how the symptom started ("when did ... start/begin/happen/first notice", "how did it start", "since when", "how long ago").
+_ONSET = re.compile(
+    _LEAD + r"(?:when did\b.{0,40}\b(?:start|begin|begun|happen|occur|first notice)\b"
+    r"|how did (?:it|this) (?:start|begin)\b|since when\b|how long ago\b)"
+)
+# Ongoing duration ("how long has/have/had ..."), excluding ability or past episode length ("how long can/did").
+_DURATION = re.compile(_LEAD + r"how long (?:has|have|had)\b")
+# Pain or symptom severity by band word, present-tense "how bad/severe/intense/strong", scale, rating, or pain level.
+_PAIN_BAND = re.compile(
+    r"\b(?:mild|moderate|severe|on a scale|pain level|pain intensity)\b|"
+    + _LEAD
+    + r"(?:how (?:bad|severe|intense|strong) (?:is|are|does|do)\b|how would you rate\b)"
+)
+
+
+def _question_sentence(text: str) -> str | None:
+    norm = text.translate(_QUOTES).casefold().strip()
+    if not has_single_question(norm):
+        return None
+    seg = next((s.strip() for s in re.split(r"[.!]", norm) if "?" in s), "")
+    q = seg[: seg.index("?") + 1].strip()
+    if not q or len(q) > 200:
+        return None
+    cleaned = _BAND_LIST.sub("", q)
+    return None if (" and " in cleaned or " or " in cleaned) else q
+
+
+def classify_question(text: str) -> str | None:
+    """Deterministic fallback mapping a follow-up question to a tap slot when the model omits ask_slot.
+    Precision beats recall because a mismatched button misleads the patient while a missed one leaves free text open."""
+    q = _question_sentence(text)
+    if q is None:
+        return None
+    for slot_type, pattern in (("onset", _ONSET), ("duration", _DURATION), ("pain_band", _PAIN_BAND)):
+        if pattern.search(q):
+            return slot_type
+    return None

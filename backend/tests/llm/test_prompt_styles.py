@@ -76,3 +76,11 @@ def test_the_agent_builds_the_prompt_from_the_flags(monkeypatch: pytest.MonkeyPa
     monkeypatch.delenv("FOLLOWUP_STYLE")
     monkeypatch.delenv("SLOT_BUTTONS_ENABLED")
     assert _sha(agent._build_messages("hi", [])[0].content) == LEGACY_SHA256
+
+
+def test_slot_guidance_names_the_three_types_and_not_yes_no() -> None:
+    text = build_system_prompt(4, "natural", slot_buttons=True)
+    for name in ("pain_band", "duration", "onset", "ask_slot"):
+        assert name in text
+    assert "yes_no_unsure" not in text and "yes, no or not sure" not in text
+    assert "Never call ask_slot together with triage_response" in text

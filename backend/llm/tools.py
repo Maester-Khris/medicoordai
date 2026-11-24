@@ -41,10 +41,11 @@ ALL_TOOLS = [TRIAGE_RESPONSE]
 ASK_SLOT = ToolDefinition(
     name="ask_slot",
     description=(
-        "Call this when your single follow-up question can be answered with yes, no or not sure, "
-        "so the patient can tap an answer. Put the question itself in the question argument: it is "
-        "the text the patient will read, so it must be one short warm sentence with exactly one "
-        "question mark. Never call this together with triage_response."
+        "Call this when your single follow-up question asks how bad the pain or symptom is (pain_band), "
+        "how long it has lasted (duration), or when or how it started (onset), so the patient can tap an "
+        "answer. Put the question itself in the question argument: it is the text the patient will read, "
+        "so it must be one short warm sentence with exactly one question mark. Never call this together "
+        "with triage_response."
     ),
     parameters={
         "slot_type": {

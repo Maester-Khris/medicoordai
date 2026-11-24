@@ -27,7 +27,7 @@ def _reply(content: str | None, *calls: dict) -> LLMResponse:
 
 class _Scripted(BaseLLMClient):
     def __init__(self, *responses: LLMResponse) -> None:
-        self._responses, self.tool_lists = list(responses), []
+        self._responses, self.tool_lists, self.seen = list(responses), [], []
 
     @property
     def model_name(self) -> str:
@@ -35,6 +35,7 @@ class _Scripted(BaseLLMClient):
 
     async def chat(self, messages, tools=None, temperature=0.2, stop=None, force_tool=None) -> LLMResponse:
         self.tool_lists.append(tools)
+        self.seen.append(messages)
         return self._responses[min(len(self.tool_lists), len(self._responses)) - 1]
 
 
@@ -153,3 +154,107 @@ def test_ask_slot_is_never_logged_as_an_unexpected_tool_call(caplog: pytest.LogC
     with caplog.at_level("WARNING"):
         _run(_Scripted(_reply(QUESTION, _call("ask_slot", slot_type="duration"))))
     assert "unexpected_tool_call" not in caplog.text
+
+
+# ── Fallback by rule, and the model call combined with it (tap-answer spec, section 3) ──────────────────
+
+FEVER = "I'm sorry to hear that. How long has she had the fever?"
+
+
+def _slot_records(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [getattr(r, "slot_source", "") for r in caplog.records if r.getMessage() == "slot_question"]
+
+
+@pytest.mark.parametrize(("text", "slot"), [
+    (FEVER, "duration"),
+    ("Thanks. When did this start?", "onset"),
+    ("How bad is the pain right now: mild, moderate, or severe?", "pain_band"),
+])
+def test_a_text_only_question_gets_buttons_by_rule(text: str, slot: str, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("INFO"):
+        result = _run(_Scripted(_reply(text)))
+    assert result["response"] == text and result["question"] == build_question(slot).model_dump()
+    assert _slot_records(caplog) == ["rule"]
+
+
+def test_the_models_call_wins_over_the_rule_and_the_disagreement_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("INFO"):
+        result = _run(_Scripted(_reply(FEVER, _call("ask_slot", slot_type="pain_band"))))
+    assert result["question"] == build_question("pain_band").model_dump()
+    assert _slot_records(caplog) == ["model"] and "slot_disagreement" in caplog.text
+
+
+def test_a_model_call_that_agrees_with_the_rule_logs_no_disagreement(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("INFO"):
+        _run(_Scripted(_reply(FEVER, _call("ask_slot", slot_type="duration"))))
+    assert "slot_disagreement" not in caplog.text
+
+
+@pytest.mark.parametrize("bad_call", [
+    _call("ask_slot", slot_type="yes_no_unsure"),
+    _call("ask_slot", slot_type="nonsense"),
+    {"id": "1", "name": "ask_slot", "arguments": "{not json"},
+    {"id": "1", "name": "ask_slot", "arguments": json.dumps({"question": "x?"})},
+])
+def test_an_unusable_call_falls_back_to_the_rule_without_raising(bad_call: dict, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("INFO"):
+        result = _run(_Scripted(_reply(FEVER, bad_call)))
+    assert result["response"] == FEVER and result["question"] == build_question("duration").model_dump()
+    assert _slot_records(caplog) == ["rule"]
+
+
+def test_an_unusable_call_with_no_text_is_a_typed_generic_question() -> None:
+    result = _run(_Scripted(_reply(None, _call("ask_slot", slot_type="yes_no_unsure"))))
+    assert result["question"] is None and result["response"] == "Could you tell me more about your symptoms?"
+
+
+def test_the_rule_never_runs_with_the_flag_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SLOT_BUTTONS_ENABLED")
+    assert _run(_Scripted(_reply(FEVER)))["question"] is None
+
+
+def test_the_rule_never_runs_on_a_triage_turn() -> None:
+    triage = _call("triage_response", severity="urgent", reasoning="r", information_sufficient=True)
+    history = [*HISTORY, {"role": "user", "content": "an hour"}, {"role": "assistant", "content": "Any other symptoms?"},
+               {"role": "user", "content": "no"}, {"role": "assistant", "content": "Okay."}]
+    result = _run(_Scripted(_reply(FEVER, triage), _reply("Go to the clinic.")), history)
+    assert result["turn_type"] == "triage" and result.get("question") is None
+
+
+@pytest.mark.parametrize("text", [
+    "How would you describe the pain? Is it mild, moderate, or severe?",
+    "How long has she had the fever and been pulling at her ear?",
+    "Could you tell me more about your symptoms?",
+])
+def test_a_two_question_compound_or_generic_text_gets_no_buttons(text: str) -> None:
+    assert _run(_Scripted(_reply(text)))["question"] is None
+
+
+def test_a_reply_with_no_text_and_no_call_is_the_generic_line_without_buttons() -> None:
+    result = _run(_Scripted(_reply(None)))
+    assert result["question"] is None and result["response"] == "Could you tell me more about your symptoms?"
+
+
+def test_past_the_cap_the_rule_gives_no_question(monkeypatch: pytest.MonkeyPatch) -> None:
+    from llm.spend import InMemorySpendStore
+
+    monkeypatch.setenv("LLM_CONVERSATION_TOKEN_CAP", "1")
+    store = InMemorySpendStore()
+    asyncio.run(store.add("c1", 5))
+    result = asyncio.run(LLMAgent(client=_Scripted(_reply(FEVER)), spend_store=store).respond("hi", HISTORY, conversation_id="c1"))
+    assert result["question"] is None and result["response"] == CAPPED_NO_RESULT
+
+
+def test_a_tapped_worst_ever_text_reaches_the_model_as_plain_user_text() -> None:
+    tapped = "It's the worst I've ever had."
+    client = _Scripted(_reply("Thank you. Is there any numbness?"))
+    asyncio.run(LLMAgent(client=client).respond(tapped, HISTORY))
+    last = client.seen[0][-1]
+    assert (last.role, last.content) == ("user", tapped)
+
+
+def test_ask_slot_offers_exactly_the_three_tap_slots_and_describes_them() -> None:
+    assert ASK_SLOT.parameters["slot_type"]["enum"] == ["pain_band", "duration", "onset"]
+    for word in ("pain", "how long", "start"):
+        assert word in ASK_SLOT.description.lower()
+    assert "yes, no" not in ASK_SLOT.description.lower()
