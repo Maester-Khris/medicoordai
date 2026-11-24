@@ -63,7 +63,7 @@ Success (the line in the sand): sessions reaching a recommendation at least equa
 
 ## Provider diagnosis (logs)
 - `slot_question` carries `slot_type` and `slot_source` (`model` or `rule`): the share of `rule` per provider shows which providers never call the tool.
-- `slot_disagreement` carries `model_slot` and `rule_slot`: the model's slot is used, the rule disagreed. More than 1 in 20 questions means the next step is "button only when both agree".
+- `slot_disagreement` carries `model_slot` and `rule_slot`: the rule's slot was used (the model's slot choice was overridden). A high rate means a provider confuses the slot types; read it per provider.
 
 ## Live acceptance run (a paid run: announce the call count first)
 About 60 provider calls (Groq, OpenAI, Anthropic: 10 first-turn prompts each, a model pass and a no-tool pass), plus 10 Ollama Cloud calls only if that leg is configured. Run each pass as a detached CLI job that prints one summary line. Pass when every provider gets buttons on at least 8 of 10 matchable questions (by the model or the rule), a hand check of every shown set finds no button that does not fit the question, and disagreements stay within 1 in 20. Record rule recall against model recall: if the rule alone matches the model, drop the tool in a follow-up.

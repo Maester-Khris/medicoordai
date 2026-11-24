@@ -238,9 +238,10 @@ def _slot_turn(text: str | None, tool_calls: list[dict]) -> tuple[str | None, di
 
     The model's output is untrusted: the slot must be in the closed table and the arguments must parse. The
     question text is the message when it holds exactly one question, else the question inside the tool call
-    (some providers send either text or the call, not both). The model's question text is vetted by the same
-    guard as the rule's. The rule fallback exists so providers that do not call the tool still get buttons;
-    a false button is worse than a missed one.
+    (some providers send either text or the call, not both). The model chooses a slot and the code vets the
+    text; when the rule is confident and differs, the rule's slot wins, because the rule is anchored on the
+    question's own words; the model's slot stands when the rule has no opinion. The rule fallback also covers
+    providers that do not call the tool; a false button is worse than a missed one.
     """
     for call in tool_calls:
         if call.get("name") != ASK_SLOT.name:
@@ -256,6 +257,7 @@ def _slot_turn(text: str | None, tool_calls: list[dict]) -> tuple[str | None, di
             rule_slot = classify_question(shown)
             if rule_slot is not None and rule_slot != question.slot_type:
                 logger.info("slot_disagreement", extra={"model_slot": question.slot_type, "rule_slot": rule_slot})
+                return shown, build_question(rule_slot).model_dump(), "rule"
             return shown, question.model_dump(), "model"
     if text is not None:
         rule_slot = classify_question(text)

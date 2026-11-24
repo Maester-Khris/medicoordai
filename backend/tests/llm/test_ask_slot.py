@@ -177,11 +177,26 @@ def test_a_text_only_question_gets_buttons_by_rule(text: str, slot: str, caplog:
     assert _slot_records(caplog) == ["rule"]
 
 
-def test_the_models_call_wins_over_the_rule_and_the_disagreement_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+def test_the_rule_wins_when_it_disagrees_with_the_models_slot_and_the_disagreement_is_logged(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level("INFO"):
         result = _run(_Scripted(_reply(FEVER, _call("ask_slot", slot_type="pain_band"))))
+    assert result["response"] == FEVER and result["question"] == build_question("duration").model_dump()
+    assert _slot_records(caplog) == ["rule"]
+    record = next(r for r in caplog.records if r.getMessage() == "slot_disagreement")
+    assert (record.model_slot, record.rule_slot) == ("pain_band", "duration")
+
+
+@pytest.mark.parametrize("question", ["When did the cut happen?", "How long ago did the ankle injury happen?"])
+def test_a_question_inside_the_tool_call_typed_duration_but_asking_when_gets_onset_buttons(question: str) -> None:
+    result = _run(_Scripted(_reply(None, _call("ask_slot", slot_type="duration", question=question))))
+    assert result["response"] == question and result["question"] == build_question("onset").model_dump()
+
+
+def test_when_the_rule_has_no_opinion_the_models_slot_stands(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("INFO"):
+        result = _run(_Scripted(_reply("Does it hurt when you breathe in?", _call("ask_slot", slot_type="pain_band"))))
     assert result["question"] == build_question("pain_band").model_dump()
-    assert _slot_records(caplog) == ["model"] and "slot_disagreement" in caplog.text
+    assert _slot_records(caplog) == ["model"] and "slot_disagreement" not in caplog.text
 
 
 def test_a_model_call_that_agrees_with_the_rule_logs_no_disagreement(caplog: pytest.LogCaptureFixture) -> None:
@@ -281,6 +296,8 @@ def test_the_band_list_is_allowed_on_the_model_path() -> None:
     assert result["question"] == build_question("pain_band").model_dump()
 
 
-def test_the_model_still_chooses_the_slot_when_the_question_is_clean() -> None:
-    result = _run(_Scripted(_reply("How long ago did the ankle injury happen?", _call("ask_slot", slot_type="duration"))))
+def test_a_model_slot_that_agrees_with_the_rule_keeps_the_model_source(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("INFO"):
+        result = _run(_Scripted(_reply("How long has it been bleeding?", _call("ask_slot", slot_type="duration"))))
     assert result["question"] == build_question("duration").model_dump()
+    assert _slot_records(caplog) == ["model"]

@@ -73,10 +73,10 @@ Hand-labelled corpus: the question texts in the two spike files (`step2-detail`,
 
 ### 3. How the model path and the fallback combine
 In order, on a non-triage turn with `SLOT_BUTTONS_ENABLED`:
-1. A usable `ask_slot` call (slot in the table, question text valid: the message when it holds exactly one question, else the tool's `question`) wins. The model's slot is used as chosen. The question text must pass the same single-clause guard as the rule (`is_single_clause_question`: one `?`, 200 characters or fewer, no ` and ` or ` or ` outside the band list), so the model chooses the slot but the code vets the text. Added after the live run, where a compound question from the model's own call got buttons.
+1. A usable `ask_slot` call (slot in the table, question text valid: the message when it holds exactly one question, else the tool's `question`) wins. The question text must pass the same single-clause guard as the rule (`is_single_clause_question`: one `?`, 200 characters or fewer, no ` and ` or ` or ` outside the band list), so the model chooses the slot but the code vets the text. Added after the live run, where a compound question from the model's own call got buttons. When the rule is confident and names a different slot than the model, the rule's slot wins (source `rule`, `slot_disagreement` logged); the model's slot stands when the rule has no opinion. Added after the reruns, where Groq typed "When did the cut happen?" and "How long ago did the ankle injury happen?" as `duration` and the rule, right both times, said `onset`.
 2. Otherwise, if the message text passes the classifier, its slot is used (source `rule`).
 3. Otherwise a typed question, as today.
-When both exist and disagree, the model wins (user decision) and `slot_disagreement` is logged. If disagreements exceed 1 in 20 in the acceptance run, the next step is "agree or drop" (button only when both agree), not shipped now.
+When both exist and disagree, the rule's slot wins and `slot_disagreement` is logged (changed from "model wins" after the live reruns; your decision 2026-11-24). The log shows how often the model's slot choice is overridden.
 
 The source (`model` | `rule`) is a structured log field on the `triage_agent_responded` line, not a column: events keep closed ids only and the source is needed for provider diagnosis, not product analytics.
 
@@ -114,7 +114,7 @@ Unit level: corpus test for the classifier; scripted-client tests for the model 
 ## Open decisions for you
 1. Bands and wording in section 1, and whether `worst` stays. Today a tapped "It's the worst I've ever had." passes through the same red-flag check as typed text; I do not change the floor or the mismatch check (both stay in shadow).
 2. Fallback precision target 100% on the fixture and 95% live; recall 85%.
-3. Model wins on disagreement (your decision), with the disagreement log and the "agree or drop" next step.
+3. The rule's slot wins when it is confident and differs from the model's slot (decided 2026-11-24 after the reruns; the earlier "model wins" was reversed for this case only), with the disagreement log.
 4. `yes_no_unsure` retired from the table (kept in the database check only).
 5. The gate thresholds carried over from S1.
 
