@@ -99,6 +99,22 @@ class TriageResult(BaseModel):
     nearby_facilities:    list[FacilityCandidate] = []
 
 
+class SummaryEvidence(BaseModel):
+    quote:       str
+    source:      str
+    source_url:  str | None = None
+    source_note: str | None = None
+    claim:       str
+    element_id:  str
+
+
+class SituationSummary(BaseModel):
+    kind:     Literal["verified", "fallback"]
+    severity: Severity
+    evidence: list[SummaryEvidence]
+    closing:  str
+
+
 class CreateSessionRequest(BaseModel):
     first_message: str = Field(..., min_length=1, max_length=4000)
 

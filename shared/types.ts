@@ -119,11 +119,28 @@ export interface TappedAnswer {
   option_id: string
 }
 
+export interface SummaryEvidence {
+  quote:       string
+  source:      string
+  source_url:  string | null
+  source_note: string | null
+  claim:       string
+  element_id:  string
+}
+
+export interface SituationSummary {
+  kind:     'verified' | 'fallback'
+  severity: Severity
+  evidence: SummaryEvidence[]
+  closing:  string
+}
+
 export interface ChatMessageResponse {
   user_message:      Message
   assistant_message: Message
   triage:            TriageResult | null
   question:          AnswerQuestion | null
+  summary:           SituationSummary | null
 }
 
 // ── Profile ────────────────────────────────────────────────────────────────
