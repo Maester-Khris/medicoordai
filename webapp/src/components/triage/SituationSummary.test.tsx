@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { SituationSummary } from '../../../../shared/types'
@@ -27,11 +27,11 @@ const VERIFIED: SituationSummary = {
 let root: Root | null = null
 let host: HTMLDivElement | null = null
 
-function mount(summary: SituationSummary): HTMLDivElement {
+function mount(summary: SituationSummary, onLinkTap?: (elementId: string) => void): HTMLDivElement {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  act(() => root!.render(<SituationSummaryBlock summary={summary} />))
+  act(() => root!.render(<SituationSummaryBlock summary={summary} onLinkTap={onLinkTap} />))
   return host
 }
 
@@ -104,5 +104,17 @@ describe('SituationSummaryBlock', () => {
     const el = mount({ ...VERIFIED, evidence: [{ ...VERIFIED.evidence[0], quote }] })
     expect(el.querySelector('img')).toBeNull()
     expect(el.textContent).toContain(quote)
+  })
+
+  it('reports the element id when the manual link is tapped, and only then', () => {
+    const onLinkTap = vi.fn()
+    const el = mount(VERIFIED, onLinkTap)
+    expect(onLinkTap).not.toHaveBeenCalled()
+    act(() => { el.querySelector('a')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })) })
+    expect(onLinkTap).toHaveBeenCalledExactlyOnceWith('003.2')
+  })
+
+  it('renders without a tap handler', () => {
+    expect(mount(VERIFIED).querySelector('a')).not.toBeNull()
   })
 })

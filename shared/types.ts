@@ -246,10 +246,11 @@ export interface FeedbackRequest {
 }
 
 export interface GuestEventRequest {
-  type:         "route_drawn" | "mode_changed"
+  type:         "route_drawn" | "mode_changed" | "summary_link_tapped"
   session_id:   string
   mode?:        TravelModeKey   // required for mode_changed; sent with route_drawn
   duration_ms?: number          // mode_changed only: click to route redrawn, 0..120000
+  element_id?:  string          // summary_link_tapped only: 3 digits with an optional dot suffix
 }
 
 export interface RoutesRequest {

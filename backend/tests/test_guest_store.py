@@ -258,3 +258,54 @@ def test_route_drawn_still_records_once_after_the_index_is_narrowed(guest) -> No
     guest_store.record_event(gid, "route_drawn", session["id"], "car")
     guest_store.record_event(gid, "route_drawn", session["id"], "bike")
     assert demo_db.fetch_one("select count(*) as n from events where session_id = %s", (session["id"],)) == {"n": 1}
+
+
+def test_summary_shown_stores_the_kind_and_repeats_within_a_session(guest) -> None:
+    gid = guest()
+    session = guest_store.create_session(gid, "pytest-summary-shown")
+    assert guest_store.record_summary_event(gid, "summary_shown", session["id"], summary_kind="verified") is True
+    guest_store.record_summary_event(gid, "summary_shown", session["id"], summary_kind="fallback")
+    rows = demo_db.fetch_all(
+        "select type, summary_kind, element_id from events where session_id = %s order by id", (session["id"],)
+    )
+    assert rows == [
+        {"type": "summary_shown", "summary_kind": "verified", "element_id": None},
+        {"type": "summary_shown", "summary_kind": "fallback", "element_id": None},
+    ]
+
+
+def test_summary_link_tapped_stores_the_element_id_and_repeats(guest) -> None:
+    gid = guest()
+    session = guest_store.create_session(gid, "pytest-summary-tap")
+    guest_store.record_summary_event(gid, "summary_link_tapped", session["id"], element_id="003.1")
+    guest_store.record_summary_event(gid, "summary_link_tapped", session["id"], element_id="003.1")
+    rows = demo_db.fetch_all(
+        "select type, summary_kind, element_id from events where session_id = %s order by id", (session["id"],)
+    )
+    assert rows == [{"type": "summary_link_tapped", "summary_kind": None, "element_id": "003.1"}] * 2
+
+
+def test_summary_event_rejects_a_foreign_or_malformed_session(guest) -> None:
+    owner, intruder = guest(), guest()
+    session = guest_store.create_session(owner, "pytest-summary-foreign")
+    assert guest_store.record_summary_event(intruder, "summary_shown", session["id"], summary_kind="fallback") is False
+    assert guest_store.record_summary_event(owner, "summary_shown", "not-a-uuid", summary_kind="fallback") is False
+    assert demo_db.fetch_one("select count(*) as n from events where session_id = %s", (session["id"],)) == {"n": 0}
+
+
+def test_the_database_refuses_a_summary_field_on_the_wrong_event_or_a_bad_value(guest) -> None:
+    gid = guest()
+    session = guest_store.create_session(gid, "pytest-summary-checks")
+    for sql_type, kind, element in (
+        ("summary_shown", "other", None),         # kind outside verified|fallback
+        ("summary_shown", None, None),            # kind is required on summary_shown
+        ("summary_link_tapped", None, "abc"),     # element id outside the pattern
+        ("summary_link_tapped", None, None),      # element id is required on a tap
+        ("route_drawn", "verified", None),        # summary_kind only on summary_shown
+        ("route_drawn", None, "003.1"),           # element_id only on summary_link_tapped
+    ):
+        with pytest.raises(Exception):
+            demo_db.execute(
+                "insert into events (guest_id, session_id, type, summary_kind, element_id) values (%s, %s, %s, %s, %s)",
+                (gid, session["id"], sql_type, kind, element),
+            )

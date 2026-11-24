@@ -8,6 +8,7 @@ import type { Message, Session, ConversationsCache, TriageResult, TriageUIState,
 import { AnswerButtons } from "../../components/chat/AnswerButtons"
 import { TriageCard } from "../../components/triage/TriageCard"
 import { SituationSummaryBlock } from "../../components/triage/SituationSummary"
+import { postSummaryLinkTapped } from "../../lib/guestEvents"
 import { ToolCallProgress } from "../../components/triage/ToolCallProgress"
 import type { GeolocationPermission } from "../../hooks/useGeolocation"
 import { useConfig } from "../../hooks/useConfig"
@@ -463,7 +464,10 @@ export function ChatPanel({
                         onSelectFacility={onSelectFacility}
                       />
                       {summaries[msg.id] && (
-                        <SituationSummaryBlock summary={summaries[msg.id]} />
+                        <SituationSummaryBlock
+                          summary={summaries[msg.id]}
+                          onLinkTap={id => { if (activeSessionId) void postSummaryLinkTapped(activeSessionId, id) }}
+                        />
                       )}
                       {isGuest && activeSessionId && triage.recommendedFacility && (
                         <FeedbackControl sessionId={activeSessionId} messageId={msg.id} />

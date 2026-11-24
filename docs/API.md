@@ -188,13 +188,15 @@ Guest-only measurement events. Body:
 { "type": "mode_changed", "session_id": "<uuid>", "mode": "walk", "duration_ms": 840 }
 ```
 
-| `type` | `mode` | `duration_ms` | Rows per session |
-|---|---|---|---|
-| `route_drawn` | optional | not allowed | one |
-| `mode_changed` | required | optional, 0–120000, browser time from click to redraw | many |
+| `type` | `mode` | `duration_ms` | `element_id` | Rows per session |
+|---|---|---|---|---|
+| `route_drawn` | optional | not allowed | not allowed | one |
+| `mode_changed` | required | optional, 0–120000, browser time from click to redraw | not allowed | many |
+| `summary_link_tapped` | not allowed | not allowed | required, `^[0-9]{3}(\.[0-9]+)?$` | many |
 
-Returns 204. `session_started` and `recommendation_shown` are written by the server and cannot be
-posted.
+Returns 204. `session_started`, `recommendation_shown` and `summary_shown` (`summary_kind`:
+`verified` or `fallback`) are written by the server and cannot be posted; `summary_link_tapped` is
+the only summary event clients may post.
 
 ### GET `/facilities`
 
@@ -235,7 +237,9 @@ Settings: `FOLLOWUP_STYLE` (`legacy` default, or `natural`: one question per tur
 `SLOT_BUTTONS_ENABLED`. With both off, prompts, tools and responses are unchanged.
 
 Guest events written by the server only, closed ids, never message text: `slot_asked`
-(`slot_type`) and `answer_tapped` (`slot_type`, `option_id`). They cannot be posted to `/events`.
+(`slot_type`), `answer_tapped` (`slot_type`, `option_id`), and `summary_shown` (`summary_kind`:
+`verified` or `fallback`). They cannot be posted to `/events`; `summary_link_tapped` is the only
+new event clients may post.
 
 ### POST `/chat/message`: situation summary
 

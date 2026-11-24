@@ -5,7 +5,7 @@ const getConfig = vi.fn()
 vi.mock("./apiClient", () => ({ apiFetch: (...args: unknown[]) => apiFetch(...args) }))
 vi.mock("./config", () => ({ getConfig: () => getConfig() }))
 
-import { postModeChanged, postRouteDrawn } from "./guestEvents"
+import { postModeChanged, postRouteDrawn, postSummaryLinkTapped } from "./guestEvents"
 
 const sent = () => apiFetch.mock.calls.map(call => JSON.parse(String((call[1] as RequestInit).body)))
 
@@ -47,5 +47,20 @@ describe("guest events", () => {
     apiFetch.mockRejectedValue(new Error("offline"))
     await expect(postRouteDrawn("s-fail", "car")).resolves.toBeUndefined()
     await expect(postModeChanged("s-fail", "car", 10)).resolves.toBeUndefined()
+  })
+
+  it("sends summary_link_tapped with the element id every time", async () => {
+    await postSummaryLinkTapped("s-tap", "003.1")
+    await postSummaryLinkTapped("s-tap", "003.1")
+    expect(sent()).toEqual([
+      { type: "summary_link_tapped", session_id: "s-tap", element_id: "003.1" },
+      { type: "summary_link_tapped", session_id: "s-tap", element_id: "003.1" },
+    ])
+  })
+
+  it("sends no summary tap outside demo mode", async () => {
+    getConfig.mockResolvedValue({ demo_mode: false })
+    await postSummaryLinkTapped("s-off", "003.1")
+    expect(apiFetch).not.toHaveBeenCalled()
   })
 })

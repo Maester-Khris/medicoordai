@@ -200,10 +200,11 @@ class FeedbackRequest(BaseModel):
 
 
 class GuestEventRequest(BaseModel):
-    type:        Literal["route_drawn", "mode_changed"]
+    type:        Literal["route_drawn", "mode_changed", "summary_link_tapped"]
     session_id:  UUID
     mode:        TravelMode | None = None
     duration_ms: int | None = Field(default=None, ge=0, le=120000)
+    element_id:  str | None = Field(default=None, pattern=r"^[0-9]{3}(\.[0-9]+)?$")
 
     @model_validator(mode="after")
     def _fields_match_the_type(self) -> "GuestEventRequest":
@@ -211,6 +212,12 @@ class GuestEventRequest(BaseModel):
             raise ValueError("mode is required for mode_changed")
         if self.type != "mode_changed" and self.duration_ms is not None:
             raise ValueError("duration_ms is only allowed for mode_changed")
+        if self.type == "summary_link_tapped" and self.element_id is None:
+            raise ValueError("element_id is required for summary_link_tapped")
+        if self.type != "summary_link_tapped" and self.element_id is not None:
+            raise ValueError("element_id is only allowed for summary_link_tapped")
+        if self.type == "summary_link_tapped" and self.mode is not None:
+            raise ValueError("mode is not allowed for summary_link_tapped")
         return self
 
 

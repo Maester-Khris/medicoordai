@@ -3,12 +3,13 @@ import type { SituationSummary } from "../../../../shared/types"
 
 export interface SituationSummaryProps {
   summary: SituationSummary
+  onLinkTap?: (elementId: string) => void
 }
 
 // Show the patient's own words and the CTAS citation before the clinical claim
 // (cite, then claim) so the assessment basis is transparent, and render all strings
 // as React text children so user input can never be interpreted as HTML.
-export function SituationSummaryBlock({ summary }: SituationSummaryProps): JSX.Element {
+export function SituationSummaryBlock({ summary, onLinkTap }: SituationSummaryProps): JSX.Element {
   return (
     <div
       className="mt-2.5 rounded-xl px-3.5 py-3 flex flex-col gap-2.5 text-xs"
@@ -58,6 +59,7 @@ export function SituationSummaryBlock({ summary }: SituationSummaryProps): JSX.E
               href={item.source_url}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => onLinkTap?.(item.element_id)}
               className="text-[11px] font-semibold underline w-fit"
               style={{ color: "#48F6C1" }}
             >
