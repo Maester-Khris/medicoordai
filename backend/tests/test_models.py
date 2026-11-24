@@ -138,18 +138,17 @@ def test_send_message_request_accepts_a_body_with_and_without_a_tapped_answer() 
 
     assert SendMessageRequest(session_id=_SID, content="Yes.").answer is None
     tapped = SendMessageRequest(
-        session_id=_SID, content="Yes.", answer={"slot_type": "yes_no_unsure", "option_id": "yes"}
+        session_id=_SID, content="Yesterday.", answer={"slot_type": "onset", "option_id": "yesterday"}
     )
-    assert tapped.answer is not None and tapped.answer.option_id == "yes"
+    assert tapped.answer is not None and tapped.answer.option_id == "yesterday"
 
 
-def test_a_reserved_slot_type_is_rejected_on_a_tapped_answer() -> None:
+@pytest.mark.parametrize("slot", ["yes_no_unsure", "bogus"])
+def test_a_retired_or_unknown_slot_type_is_rejected_on_a_tapped_answer(slot: str) -> None:
     from models import SendMessageRequest
 
     with pytest.raises(ValidationError):
-        SendMessageRequest(
-            session_id=_SID, content="3", answer={"slot_type": "pain_band", "option_id": "mild"}
-        )
+        SendMessageRequest(session_id=_SID, content="Yes.", answer={"slot_type": slot, "option_id": "yes"})
 
 
 def test_geocode_request_strips_and_validates_text() -> None:

@@ -1,36 +1,63 @@
 import pytest
 
 from models import TappedAnswer
-from services.slots import build_question, has_single_question, is_valid_tap
+from services.slots import ACTIVE_SLOT_TYPES, build_question, has_single_question, is_valid_tap
+
+# slot -> (id, label, canned text) in display order: the table of the tap-answer spec, section 1
+EXPECTED = {
+    "pain_band": [("mild", "Mild", "It's mild."), ("moderate", "Moderate", "It's moderate."),
+                  ("severe", "Severe", "It's severe."), ("worst", "Worst I've had", "It's the worst I've ever had.")],
+    "duration": [("under_hour", "Under an hour", "Less than an hour."), ("few_hours", "A few hours", "A few hours."),
+                 ("about_day", "About a day", "About a day."), ("few_days", "A few days", "A few days."),
+                 ("week_plus", "A week or more", "A week or more.")],
+    "onset": [("just_now", "Just now", "It just started."), ("today", "Earlier today", "Earlier today."),
+              ("yesterday", "Yesterday", "Yesterday."), ("few_days_ago", "A few days ago", "A few days ago."),
+              ("over_week", "Over a week ago", "More than a week ago.")],
+}
+ALL_TAPS = [(slot, i, text) for slot, rows in EXPECTED.items() for i, _, text in rows]
 
 
-def test_yes_no_unsure_options_come_in_order_with_canned_texts() -> None:
-    question = build_question("yes_no_unsure")
-    assert question is not None
-    assert [(o.id, o.label, o.text) for o in question.options] == [
-        ("yes", "Yes", "Yes."),
-        ("no", "No", "No."),
-        ("unsure", "Not sure", "I'm not sure."),
-    ]
+def test_the_active_slot_types_are_the_three_tap_slots() -> None:
+    assert ACTIVE_SLOT_TYPES == ("pain_band", "duration", "onset")
 
 
-@pytest.mark.parametrize("slot", ["pain_band", "onset", "duration", "", "bogus"])
-def test_reserved_and_unknown_slot_types_give_no_question(slot: str) -> None:
+@pytest.mark.parametrize("slot", list(EXPECTED))
+def test_each_slot_lists_its_options_in_display_order(slot: str) -> None:
+    question = build_question(slot)
+    assert question is not None and question.slot_type == slot
+    assert [(o.id, o.label, o.text) for o in question.options] == EXPECTED[slot]
+
+
+@pytest.mark.parametrize("slot", list(EXPECTED))
+def test_option_ids_are_unique_within_a_slot(slot: str) -> None:
+    ids = [i for i, _, _ in EXPECTED[slot]]
+    assert [o.id for o in build_question(slot).options] == ids and len(set(ids)) == len(ids)
+
+
+@pytest.mark.parametrize("slot", ["yes_no_unsure", "", "bogus"])
+def test_the_retired_and_unknown_slot_types_give_no_question(slot: str) -> None:
     assert build_question(slot) is None
 
 
+@pytest.mark.parametrize(("slot", "option_id", "text"), ALL_TAPS)
+def test_a_tap_of_every_option_is_valid_with_its_canned_text(slot: str, option_id: str, text: str) -> None:
+    assert is_valid_tap(TappedAnswer(slot_type=slot, option_id=option_id), text) is True
+
+
 @pytest.mark.parametrize(
-    ("option_id", "content", "expected"),
-    [("yes", "Yes.", True), ("unsure", "I'm not sure.", True), ("yes", "Yes", False),
-     ("maybe", "Yes.", False), ("yes", "No.", False)],
+    ("slot", "option_id", "content"),
+    [("duration", "mild", "It's mild."),            # option id of another slot
+     ("duration", "few_days", "A few hours."),       # canned text of another option
+     ("duration", "few_days", "A few days"),         # not the exact text
+     ("onset", "yesterday", "yesterday."),           # case differs
+     ("onset", "maybe", "Yesterday.")],              # unknown option
 )
-def test_is_valid_tap_needs_a_known_option_and_its_exact_text(option_id: str, content: str, expected: bool) -> None:
-    answer = TappedAnswer(slot_type="yes_no_unsure", option_id=option_id)
-    assert is_valid_tap(answer, content) is expected
+def test_a_tap_that_does_not_match_the_table_is_invalid(slot: str, option_id: str, content: str) -> None:
+    assert is_valid_tap(TappedAnswer.model_construct(slot_type=slot, option_id=option_id), content) is False
 
 
-def test_a_reserved_slot_never_validates() -> None:
-    answer = TappedAnswer.model_construct(slot_type="pain_band", option_id="yes")
+def test_the_retired_slot_never_validates() -> None:
+    answer = TappedAnswer.model_construct(slot_type="yes_no_unsure", option_id="yes")
     assert is_valid_tap(answer, "Yes.") is False
 
 

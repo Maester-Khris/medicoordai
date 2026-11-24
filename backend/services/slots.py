@@ -4,13 +4,29 @@ One dict is the only source of option ids, labels and canned texts; the agent, t
 the tests all read it, so a tap can be validated without trusting the client."""
 from models import AnswerOption, AnswerQuestion, TappedAnswer
 
-# slot type -> (id, label, canned text) in display order. pain_band, onset and duration are
-# reserved names and stay out of the table until their UI exists.
+# slot type -> (id, label, canned text) in display order. This table is the single source of
+# ids, labels and canned texts. yes_no_unsure is retired (never shipped; open questions are
+# what the models ask; kept allowed in the database check only).
 _SLOTS: dict[str, tuple[tuple[str, str, str], ...]] = {
-    "yes_no_unsure": (
-        ("yes", "Yes", "Yes."),
-        ("no", "No", "No."),
-        ("unsure", "Not sure", "I'm not sure."),
+    "pain_band": (
+        ("mild", "Mild", "It's mild."),
+        ("moderate", "Moderate", "It's moderate."),
+        ("severe", "Severe", "It's severe."),
+        ("worst", "Worst I've had", "It's the worst I've ever had."),
+    ),
+    "duration": (
+        ("under_hour", "Under an hour", "Less than an hour."),
+        ("few_hours", "A few hours", "A few hours."),
+        ("about_day", "About a day", "About a day."),
+        ("few_days", "A few days", "A few days."),
+        ("week_plus", "A week or more", "A week or more."),
+    ),
+    "onset": (
+        ("just_now", "Just now", "It just started."),
+        ("today", "Earlier today", "Earlier today."),
+        ("yesterday", "Yesterday", "Yesterday."),
+        ("few_days_ago", "A few days ago", "A few days ago."),
+        ("over_week", "Over a week ago", "More than a week ago."),
     ),
 }
 

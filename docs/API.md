@@ -219,12 +219,17 @@ the hosting proxy compresses the body and then sends our tag back to the browser
 Both fields are inert until `SLOT_BUTTONS_ENABLED=true` (default off).
 
 - Response `question`: always present, `null` when the turn has no tappable question. Otherwise
-  `{"slot_type": "yes_no_unsure", "options": [{"id": "yes", "label": "Yes", "text": "Yes."}, ...]}`
-  with options `yes`, `no`, `unsure` in that order. The question text itself is the assistant
-  message; it is not stored on the message, so a reload shows the text without buttons.
-- Request `answer` (optional): `{"slot_type": "yes_no_unsure", "option_id": "yes"}`. `content`
+  `{"slot_type": "onset", "options": [{"id": "just_now", "label": "Just now", "text": "It just started."}, ...]}`
+  with options in display order for one of the three active slot types:
+  - `pain_band`: `mild`, `moderate`, `severe`, `worst`
+  - `duration`: `under_hour`, `few_hours`, `about_day`, `few_days`, `week_plus`
+  - `onset`: `just_now`, `today`, `yesterday`, `few_days_ago`, `over_week`
+
+  The question text itself is the assistant message; it is not stored on the message, so a reload
+  shows the text without buttons.
+- Request `answer` (optional): `{"slot_type": "onset", "option_id": "yesterday"}`. `content`
   must equal that option's `text`. A tap that does not match the table, or one sent while the flag
-  is off, is handled as typed text. `pain_band`, `onset` and `duration` are reserved and rejected (422).
+  is off, is handled as typed text. `yes_no_unsure` and unknown slot types are rejected (422).
 
 Settings: `FOLLOWUP_STYLE` (`legacy` default, or `natural`: one question per turn) and
 `SLOT_BUTTONS_ENABLED`. With both off, prompts, tools and responses are unchanged.

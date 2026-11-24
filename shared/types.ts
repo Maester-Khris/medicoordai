@@ -100,8 +100,8 @@ export interface TriageResult {
   nearby_facilities:    FacilityCandidate[]
 }
 
-// Active slot types only; pain_band, onset and duration are reserved and not accepted yet.
-export type SlotType = 'yes_no_unsure'
+// Active slot types matching the backend table.
+export type SlotType = 'pain_band' | 'duration' | 'onset'
 
 export interface AnswerOption {
   id:    string

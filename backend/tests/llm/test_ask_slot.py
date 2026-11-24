@@ -48,60 +48,60 @@ def _run(client: _Scripted, history: list[dict] = HISTORY) -> dict:
 
 
 def test_a_single_question_with_ask_slot_carries_the_question() -> None:
-    result = _run(_Scripted(_reply(QUESTION, _call("ask_slot", slot_type="yes_no_unsure"))))
+    result = _run(_Scripted(_reply(QUESTION, _call("ask_slot", slot_type="duration"))))
     assert result["turn_type"] == "followup" and result["response"] == QUESTION
-    assert result["question"] == build_question("yes_no_unsure").model_dump()
+    assert result["question"] == build_question("duration").model_dump()
 
 
 def test_two_question_marks_give_plain_text() -> None:
-    result = _run(_Scripted(_reply("Fever? Cough?", _call("ask_slot", slot_type="yes_no_unsure"))))
+    result = _run(_Scripted(_reply("Fever? Cough?", _call("ask_slot", slot_type="duration"))))
     assert result["question"] is None and result["response"] == "Fever? Cough?"
 
 
-@pytest.mark.parametrize("slot", ["pain_band", "", "bogus"])
-def test_an_unknown_or_reserved_slot_falls_back_to_typed(slot: str) -> None:
+@pytest.mark.parametrize("slot", ["yes_no_unsure", "", "bogus"])
+def test_an_unknown_or_retired_slot_falls_back_to_typed(slot: str) -> None:
     result = _run(_Scripted(_reply(QUESTION, _call("ask_slot", slot_type=slot))))
     assert result["question"] is None and result["response"] == QUESTION
 
 
 def test_an_ask_slot_with_no_text_uses_the_generic_line_and_no_question() -> None:
-    result = _run(_Scripted(_reply(None, _call("ask_slot", slot_type="yes_no_unsure"))))
+    result = _run(_Scripted(_reply(None, _call("ask_slot", slot_type="duration"))))
     assert result["question"] is None
     assert result["response"] == "Could you tell me more about your symptoms?"
 
 
 def test_a_question_inside_the_tool_call_is_used_when_the_message_has_no_text() -> None:
-    result = _run(_Scripted(_reply(None, _call("ask_slot", slot_type="yes_no_unsure", question=QUESTION))))
+    result = _run(_Scripted(_reply(None, _call("ask_slot", slot_type="duration", question=QUESTION))))
     assert result["response"] == QUESTION
-    assert result["question"] == build_question("yes_no_unsure").model_dump()
+    assert result["question"] == build_question("duration").model_dump()
 
 
 def test_a_question_inside_the_tool_call_replaces_a_message_with_two_question_marks() -> None:
-    result = _run(_Scripted(_reply("Fever? Cough?", _call("ask_slot", slot_type="yes_no_unsure", question=QUESTION))))
+    result = _run(_Scripted(_reply("Fever? Cough?", _call("ask_slot", slot_type="duration", question=QUESTION))))
     assert result["response"] == QUESTION and result["question"] is not None
 
 
 def test_the_message_text_wins_when_both_hold_one_question() -> None:
-    result = _run(_Scripted(_reply(QUESTION, _call("ask_slot", slot_type="yes_no_unsure", question="Is it sharp?"))))
+    result = _run(_Scripted(_reply(QUESTION, _call("ask_slot", slot_type="duration", question="Is it sharp?"))))
     assert result["response"] == QUESTION and result["question"] is not None
 
 
 @pytest.mark.parametrize("bad", ["Fever? Cough?", "", "no question mark", "x" * 400 + "?"])
 def test_a_bad_tool_question_is_not_turned_into_buttons(bad: str) -> None:
-    result = _run(_Scripted(_reply(None, _call("ask_slot", slot_type="yes_no_unsure", question=bad))))
+    result = _run(_Scripted(_reply(None, _call("ask_slot", slot_type="duration", question=bad))))
     assert result["question"] is None
     assert result["response"] == "Could you tell me more about your symptoms?"
 
 
 def test_a_non_string_tool_question_is_ignored() -> None:
-    bad = {"id": "1", "name": "ask_slot", "arguments": json.dumps({"slot_type": "yes_no_unsure", "question": ["a?"]})}
+    bad = {"id": "1", "name": "ask_slot", "arguments": json.dumps({"slot_type": "duration", "question": ["a?"]})}
     result = _run(_Scripted(_reply(None, bad)))
     assert result["question"] is None
 
 
 def test_the_tool_question_is_ignored_with_the_flag_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SLOT_BUTTONS_ENABLED", raising=False)
-    result = _run(_Scripted(_reply(None, _call("ask_slot", slot_type="yes_no_unsure", question=QUESTION))))
+    result = _run(_Scripted(_reply(None, _call("ask_slot", slot_type="duration", question=QUESTION))))
     assert result["question"] is None and result["response"] != QUESTION
 
 
@@ -119,14 +119,14 @@ def test_triage_response_wins_over_ask_slot_in_the_same_turn() -> None:
     triage = _call("triage_response", severity="urgent", reasoning="r", information_sufficient=True)
     history = [*HISTORY, {"role": "user", "content": "an hour"}, {"role": "assistant", "content": "Any other symptoms?"},
                {"role": "user", "content": "no"}, {"role": "assistant", "content": "Okay."}]
-    client = _Scripted(_reply(QUESTION, _call("ask_slot", slot_type="yes_no_unsure"), triage), _reply("Go to the clinic."))
+    client = _Scripted(_reply(QUESTION, _call("ask_slot", slot_type="duration"), triage), _reply("Go to the clinic."))
     result = _run(client, history)
     assert result["turn_type"] == "triage" and result.get("question") is None
 
 
 def test_with_the_flag_off_the_tool_list_is_unchanged_and_ask_slot_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SLOT_BUTTONS_ENABLED")
-    client = _Scripted(_reply(QUESTION, _call("ask_slot", slot_type="yes_no_unsure")))
+    client = _Scripted(_reply(QUESTION, _call("ask_slot", slot_type="duration")))
     result = _run(client)
     assert client.tool_lists[0] == ALL_TOOLS and ASK_SLOT not in client.tool_lists[0]
     assert result["question"] is None and result["response"] == QUESTION
@@ -144,12 +144,12 @@ def test_past_the_cap_there_is_no_question(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("LLM_CONVERSATION_TOKEN_CAP", "1")
     store = InMemorySpendStore()
     asyncio.run(store.add("c1", 5))
-    client = _Scripted(_reply(QUESTION, _call("ask_slot", slot_type="yes_no_unsure")))
+    client = _Scripted(_reply(QUESTION, _call("ask_slot", slot_type="duration")))
     result = asyncio.run(LLMAgent(client=client, spend_store=store).respond("hi", HISTORY, conversation_id="c1"))
     assert result["question"] is None and result["response"] == CAPPED_NO_RESULT
 
 
 def test_ask_slot_is_never_logged_as_an_unexpected_tool_call(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level("WARNING"):
-        _run(_Scripted(_reply(QUESTION, _call("ask_slot", slot_type="yes_no_unsure"))))
+        _run(_Scripted(_reply(QUESTION, _call("ask_slot", slot_type="duration"))))
     assert "unexpected_tool_call" not in caplog.text

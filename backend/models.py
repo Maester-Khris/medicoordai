@@ -55,7 +55,7 @@ class MessageBase(BaseModel):
     created_at: datetime
 
 
-SlotType = Literal["yes_no_unsure"]
+SlotType = Literal["pain_band", "duration", "onset"]
 
 
 class AnswerOption(BaseModel):
