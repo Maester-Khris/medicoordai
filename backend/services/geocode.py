@@ -17,7 +17,7 @@ from typing import Literal
 
 import httpx
 
-from config import DOWNTOWN_TORONTO, lookup_bbox, lookup_daily_cap
+from config import DOWNTOWN_TORONTO, lookup_bbox, lookup_daily_cap, lookup_min_confidence
 from models import GeocodeResult
 from services.wait_times import redis_client
 
@@ -64,6 +64,16 @@ def _in_bbox(lat: float, lng: float, bbox: tuple[float, float, float, float]) ->
     """Re-check bounds locally because Geoapify's rect filter is only a hint."""
     lng1, lat1, lng2, lat2 = bbox
     return lng1 <= lng <= lng2 and lat1 <= lat <= lat2
+
+
+def _confident_enough(entry: dict[str, object]) -> bool:
+    """Geoapify always returns a best guess; rank.confidence says how well it fits the text. Missing or malformed
+    counts as not confident, so a changed response shape fails towards 'not found' and not towards a wrong pin."""
+    rank = entry.get("rank")
+    confidence = rank.get("confidence") if isinstance(rank, dict) else None
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+        return False
+    return confidence >= lookup_min_confidence()
 
 
 def _store_cache(key: str, payload: dict[str, object], ttl: int) -> None:
@@ -176,6 +186,10 @@ async def geocode(
     if not isinstance(first, dict):
         logger.warning("geocode_response_invalid", extra={"reason": "unexpected_entry"})
         raise GeocodeFailure("unavailable")
+
+    if not _confident_enough(first):
+        _store_cache(cache_key, {"not_found": True}, NOT_FOUND_TTL_SECONDS)
+        raise GeocodeFailure("not_found")
 
     try:
         raw_lat = first["lat"]

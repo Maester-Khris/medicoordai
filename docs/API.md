@@ -296,6 +296,7 @@ one `env_setting_invalid` warning.
 | `RATE_LIMIT_ROUTES_GUEST`, `RATE_LIMIT_ROUTES_IP` | 60, 180 | Route requests per guest and per IP per 10 minutes |
 | `LOOKUP_ENABLED` | on | `POST /geocode` and the landing page lookup box; set to false (or 0, no, off) to turn them off |
 | `LOOKUP_DAILY_CAP` | 1000 (1 or more) | Geoapify credits the lookup may spend per UTC day |
+| `LOOKUP_MIN_CONFIDENCE_PERCENT` | 50 (1 to 100) | Lowest Geoapify match confidence a lookup result may have; below it the answer is `not_found` |
 | `LOOKUP_BBOX` | `-80.2,43.4,-78.8,44.1` | Lookup area, lng/lat min then max |
 | `LOOKUP_CALLER_SALT` | none | Salt for the daily caller hash in `lookup_events`; unset skips recording |
 | `RATE_LIMIT_LOOKUP_IP` | 20 | Lookups per IP per 60 s |

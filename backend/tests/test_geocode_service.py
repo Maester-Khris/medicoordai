@@ -55,7 +55,8 @@ class Geoapify:
     def __init__(self, payload: dict | None = None, status: int = 200, error: Exception | None = None) -> None:
         self.requests: list[httpx.Request] = []
         self.payload = payload if payload is not None else {
-            "results": [{"lat": 43.6525, "lon": -79.3841, "formatted": "100 Queen St W, Toronto, ON"}]
+            "results": [{"lat": 43.6525, "lon": -79.3841, "formatted": "100 Queen St W, Toronto, ON",
+                         "rank": {"confidence": 1.0}}]
         }
         self.status = status
         self.error = error
@@ -78,6 +79,7 @@ def env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GEOAPIFY_BASE_URL", raising=False)
     monkeypatch.delenv("LOOKUP_BBOX", raising=False)
     monkeypatch.delenv("LOOKUP_DAILY_CAP", raising=False)
+    monkeypatch.delenv("LOOKUP_MIN_CONFIDENCE_PERCENT", raising=False)
 
 
 @pytest.fixture()
@@ -148,6 +150,33 @@ def test_result_outside_bbox_is_not_found_and_cached_one_hour(fake_redis: FakeRe
         run("1 rue de Rivoli", again)
     assert exc2.value.code == "not_found"
     assert again.requests == []
+
+
+def _result_with(rank: object) -> dict:
+    entry: dict = {"lat": 43.7, "lon": -79.4, "formatted": "Dibitchi Pintin, Toronto, ON"}
+    if rank is not None:
+        entry["rank"] = rank
+    return {"results": [entry]}
+
+
+@pytest.mark.parametrize("rank", [{"confidence": 0.2}, {"confidence": 0.49}, {}, None, {"confidence": "high"}])
+def test_low_or_missing_confidence_is_not_found_and_cached_one_hour(fake_redis: FakeRedis, rank: object) -> None:
+    with pytest.raises(geocode_service.GeocodeFailure) as exc:
+        run("dibitchi pintin", Geoapify(_result_with(rank)))
+    assert exc.value.code == "not_found"
+    cache_key = next(k for k in fake_redis.store if k.startswith("geocode:cache:"))
+    assert fake_redis.ttls[cache_key] == NOT_FOUND_TTL
+
+
+def test_confidence_at_the_threshold_is_accepted_and_the_threshold_is_configurable(
+    fake_redis: FakeRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, _ = run("danforth", Geoapify(_result_with({"confidence": 0.5})))
+    assert result.label.startswith("Dibitchi")
+    monkeypatch.setenv("LOOKUP_MIN_CONFIDENCE_PERCENT", "80")
+    with pytest.raises(geocode_service.GeocodeFailure) as exc:
+        run("another place", Geoapify(_result_with({"confidence": 0.7})))
+    assert exc.value.code == "not_found"
 
 
 def test_empty_results_is_not_found(fake_redis: FakeRedis) -> None:
