@@ -121,3 +121,37 @@ def test_slot_buttons_are_off_unless_switched_on(monkeypatch: pytest.MonkeyPatch
     assert config.slot_buttons_enabled() is False
     monkeypatch.setenv("SLOT_BUTTONS_ENABLED", "true")
     assert config.slot_buttons_enabled() is True
+
+
+def test_lookup_enabled_defaults_off_and_reads_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LOOKUP_ENABLED", raising=False)
+    assert config.lookup_enabled() is False
+    monkeypatch.setenv("LOOKUP_ENABLED", "true")
+    assert config.lookup_enabled() is True
+
+
+def test_lookup_daily_cap_default_override_and_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LOOKUP_DAILY_CAP", raising=False)
+    assert config.lookup_daily_cap() == 1000
+    monkeypatch.setenv("LOOKUP_DAILY_CAP", "5")
+    assert config.lookup_daily_cap() == 5
+    monkeypatch.setenv("LOOKUP_DAILY_CAP", "abc")
+    assert config.lookup_daily_cap() == 1000
+
+
+@pytest.mark.parametrize("bad", ["abc", "1,2,3", "-80.2,43.4,-78.8", "a,b,c,d", "-78.8,43.4,-80.2,44.1"])
+def test_lookup_bbox_falls_back_on_malformed_input(monkeypatch: pytest.MonkeyPatch, bad: str) -> None:
+    monkeypatch.setenv("LOOKUP_BBOX", bad)
+    assert config.lookup_bbox() == (-80.2, 43.4, -78.8, 44.1)
+
+
+def test_lookup_bbox_reads_a_valid_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOOKUP_BBOX", "-80,43,-79,44")
+    assert config.lookup_bbox() == (-80.0, 43.0, -79.0, 44.0)
+
+
+def test_lookup_caller_salt_is_none_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LOOKUP_CALLER_SALT", raising=False)
+    assert config.lookup_caller_salt() is None
+    monkeypatch.setenv("LOOKUP_CALLER_SALT", " s3cret ")
+    assert config.lookup_caller_salt() == "s3cret"

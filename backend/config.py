@@ -175,3 +175,33 @@ def admission_control_enabled() -> bool:
         return False
     logger.warning("env_setting_invalid", extra={"setting": "ADMISSION_CONTROL", "reason": "not on or off"})
     return True
+
+
+_DEFAULT_LOOKUP_BBOX: tuple[float, float, float, float] = (-80.2, 43.4, -78.8, 44.1)
+
+
+def lookup_enabled() -> bool:
+    return os.environ.get("LOOKUP_ENABLED", "").strip().lower() in ("1", "true")
+
+
+def lookup_daily_cap() -> int:
+    return env_int("LOOKUP_DAILY_CAP", 1000, minimum=1)
+
+
+def lookup_bbox() -> tuple[float, float, float, float]:
+    """Lookup area as lng_min, lat_min, lng_max, lat_max. Malformed input falls back with one warning."""
+    raw = os.environ.get("LOOKUP_BBOX", "").strip()
+    if not raw:
+        return _DEFAULT_LOOKUP_BBOX
+    try:
+        lng1, lat1, lng2, lat2 = (float(part) for part in raw.split(","))
+    except ValueError:
+        lng1 = lat1 = lng2 = lat2 = 0.0
+    if not (-180 <= lng1 < lng2 <= 180 and -90 <= lat1 < lat2 <= 90):
+        logger.warning("env_setting_invalid", extra={"setting": "LOOKUP_BBOX", "reason": "malformed"})
+        return _DEFAULT_LOOKUP_BBOX
+    return (lng1, lat1, lng2, lat2)
+
+
+def lookup_caller_salt() -> str | None:
+    return os.environ.get("LOOKUP_CALLER_SALT", "").strip() or None

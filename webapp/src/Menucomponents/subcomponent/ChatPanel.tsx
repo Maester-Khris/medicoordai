@@ -44,6 +44,7 @@ interface ChatPanelProps {
   onModeChange: (mode: TravelModeKey) => void
   onSelectFacility: (facilityId: string) => void
   onNewConversation: () => void
+  onCollapse?: () => void
   busyUntil: number | null
 }
 
@@ -77,6 +78,7 @@ export function ChatPanel({
   onModeChange,
   onSelectFacility,
   onNewConversation,
+  onCollapse,
   busyUntil,
 }: ChatPanelProps) {
   const config = useConfig()
@@ -254,7 +256,7 @@ export function ChatPanel({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <div
               className="flex items-center gap-1.5 rounded-full"
               style={{
@@ -266,6 +268,30 @@ export function ChatPanel({
               <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: '#48F6C1' }} />
               <span className="text-[10px] font-bold uppercase tracking-wide" style={{ color: '#48F6C1' }}>Online</span>
             </div>
+            {onCollapse && (
+              <button
+                type="button"
+                aria-label="Collapse conversation"
+                title="Collapse conversation to rail"
+                onClick={onCollapse}
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: 7,
+                  border: '1px solid rgba(28, 70, 89, 0.65)',
+                  background: 'rgba(6, 18, 25, 0.55)',
+                  color: '#7AA0B0',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M15 18l-6-6 6-6" />
+                </svg>
+              </button>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-3 mt-1">

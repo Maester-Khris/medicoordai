@@ -1,4 +1,5 @@
 from typing import Literal
+import unicodedata
 from enum import Enum
 from uuid import UUID
 from datetime import datetime
@@ -154,6 +155,25 @@ class AppConfig(BaseModel):
     downtown_fallback: LatLng
     modes_enabled:     list[Literal["car", "bike", "bus", "walk"]]
     routes_up_front:   int = 1
+    lookup_enabled:    bool = False
+
+
+class GeocodeRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=120)
+
+    @field_validator("text")
+    @classmethod
+    def _clean(cls, value: str) -> str:
+        value = value.strip()
+        if not value or any(unicodedata.category(c) == "Cc" for c in value):
+            raise ValueError("text must be non-empty and free of control characters")
+        return value
+
+
+class GeocodeResult(BaseModel):
+    lat:   float
+    lng:   float
+    label: str
 
 
 class FeedbackRequest(BaseModel):

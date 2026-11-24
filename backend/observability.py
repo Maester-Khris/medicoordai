@@ -11,6 +11,7 @@ from prometheus_client import CollectorRegistry
 from prometheus_fastapi_instrumentator import Instrumentator
 from pythonjsonlogger import jsonlogger
 from sentry_sdk.integrations.fastapi import FastApiIntegration
+from sentry_sdk.integrations.httpx import HttpxIntegration
 from sentry_sdk.integrations.starlette import StarletteIntegration
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -45,6 +46,9 @@ def init_sentry() -> None:
             os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.2")
         ),
         integrations=[StarletteIntegration(), FastApiIntegration()],
+        # Outbound calls to Geoapify carry the API key and, for /geocode, the typed address in the query
+        # string; this integration would record both in breadcrumbs and spans.
+        disabled_integrations=[HttpxIntegration()],
         send_default_pii=False,
     )
 

@@ -1,5 +1,7 @@
 import 'leaflet/dist/leaflet.css'
 import { memo, useEffect, useState, useRef, useMemo } from 'react'
+import L from 'leaflet'
+import { useLocation } from 'react-router-dom'
 import { MapContainer, TileLayer, Marker, Tooltip, Popup, CircleMarker } from 'react-leaflet'
 import { useMapEvents } from 'react-leaflet'
 import type { Facility, TravelModeKey, TriageUIState } from '../../../../shared/types'
@@ -9,6 +11,7 @@ import { cnTowerPos, cartoTileUrl, INACTIVE_TRIAGE, buildTriageCandidates } from
 import { cnTowerIcon, userIcon, manualPinIcon } from './config/icons'
 import { useGeolocation } from '../../hooks/useGeolocation'
 import { useAnchor } from '../../hooks/useAnchor'
+import { LOOKUP_PROXIMITY, readLookupAnchor, type LookupAnchor } from '../../lib/lookupAnchor'
 import { useProximitySearch } from '../../hooks/useProximitySearch'
 import { useMap } from 'react-leaflet'
 import { type CategoryFilter, FILTER_OPTIONS } from './config/categories'
@@ -19,6 +22,9 @@ import { MapSizeGuard } from './layers/MapSizeGuard'
 import { RoadRouteLayer } from './layers/RoadRouteLayer'
 import { FacilityMarkerLayer } from './components/FacilityMarkerLayer'
 import { FacilityLegend } from './components/FacilityLegend'
+import { NearestSummary } from './components/NearestSummary'
+import { LookupPin } from './components/LookupPin'
+import { NEAREST_LIMIT, countByCategory, nextNearestLimit, readPinLabel, selectNearest } from '../../lib/nearestFirst'
 import type { HighlightRequest } from '../../lib/highlightRequest'
 import { isOpen24h, isOpenWeekends, isOpenNow } from '../../utils/hoursUtils'
 import { meetsWaitTimeFilter } from '../../utils/waitTimeUtils'
@@ -37,6 +43,10 @@ interface MapPanelProps {
   bottomInset?: number
   /** False when the legend would not fit above the sheet (short landscape phones). */
   showLegend?: boolean
+  /** Optional updated lookup pin from the inline rail address input (updates the map in place without reloading). */
+  lookupAnchorOverride?: LookupAnchor | null
+  /** Optional updated place label from the inline rail address input. */
+  lookupLabelOverride?: string | null
 }
 
 // Short labels for filter chips
@@ -48,7 +58,7 @@ const CHIP_LABEL: Record<CategoryFilter, string> = {
 }
 
 // memo: the mobile layout re-renders on every keystroke; without it every marker icon is rebuilt each time.
-export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, triage, verticalLegend = false, sizeVersion = 0, onClear, onModeChange, highlightRequest = null, bottomInset = 0, showLegend = true }: MapPanelProps) {
+export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, triage, verticalLegend = false, sizeVersion = 0, onClear, onModeChange, highlightRequest = null, bottomInset = 0, showLegend = true, lookupAnchorOverride, lookupLabelOverride }: MapPanelProps) {
   const config = useConfig()
   const isMobile = useBreakpoint()
   const pinnedIdRef = useRef<string | null>(null)
@@ -65,12 +75,55 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
 
   const [openNow, setOpenNow] = useState(false)
   const [waitTime, setWaitTime] = useState<string>('all')
-  const [proximity, setProximity] = useState<string>('all')
+  // Read once from the URL on arrival, or take the live override when the visitor updates their address from the rail.
+  const [initialLookupAnchor] = useState(readLookupAnchor)
+  const lookupAnchor = lookupAnchorOverride !== undefined ? lookupAnchorOverride : initialLookupAnchor
+  // A pin from the lookup starts with a radius: that is what centres the map there and lists nearby care.
+  const [proximity, setProximity] = useState<string>(lookupAnchor ? LOOKUP_PROXIMITY : 'all')
   const [open24h, setOpen24h] = useState(false)
   const [openWeekends, setOpenWeekends] = useState(false)
 
-  const { anchor, manualPin, placePin, clearPin } = useAnchor(geo.coords)
-  const { results: proximityResults, loading: proximityLoading } = useProximitySearch(anchor, proximity, categoryFilter)
+  const { anchor, manualPin, placePin, clearPin } = useAnchor(geo.coords, lookupAnchor)
+  // Lookup arrivals on desktop open on the nearest few places (3 -> 5 -> 10); the visitor steps through them
+  // with "Show more nearby", or leaves that view by changing the radius or placing their own pin.
+  const routePinLabel = readPinLabel(useLocation().state)
+  const lookupLabel = lookupLabelOverride !== undefined ? lookupLabelOverride : routePinLabel
+  const [nearestMode, setNearestMode] = useState(lookupAnchor !== null)
+  const [nearestLimit, setNearestLimit] = useState<number>(NEAREST_LIMIT)
+  // Compared by identity: each address the visitor submits is a new object, so typing the same address
+  // again still returns the map to the nearest view.
+  const prevLookupAnchorRef = useRef<LookupAnchor | null>(lookupAnchor)
+
+  useEffect(() => {
+    if (lookupAnchor !== null && lookupAnchor !== prevLookupAnchorRef.current) {
+      prevLookupAnchorRef.current = lookupAnchor
+      placePin(lookupAnchor.lat, lookupAnchor.lng)
+      setProximity(LOOKUP_PROXIMITY)
+      setNearestLimit(NEAREST_LIMIT)
+      setNearestMode(true)
+    }
+  }, [lookupAnchor, placePin])
+
+  const wantNearest = nearestMode && !isMobile
+  // While the nearest view is on, the chips filter the one nearby list in memory so their counts stay stable.
+  const { results: proximityResults, loading: proximityLoading, error: proximityError } =
+    useProximitySearch(anchor, proximity, wantNearest ? 'all' : categoryFilter)
+  const nearestOn = wantNearest && proximityError === null
+  // The pin keeps its label while it is still the lookup's own pin; a pin the visitor places is theirs.
+  const isLookupPin = !isMobile && lookupAnchor !== null && manualPin !== null &&
+    manualPin.lat === lookupAnchor.lat && manualPin.lng === lookupAnchor.lng
+  const handleMapClick = (lat: number, lng: number): void => {
+    setNearestMode(false)
+    placePin(lat, lng)
+  }
+  const handleShowMore = (): void => {
+    const next = nextNearestLimit(nearestLimit)
+    if (next !== null) {
+      setNearestLimit(next)
+    } else {
+      setNearestMode(false)
+    }
+  }
 
   const distanceMap = useMemo<Map<string, number>>(
     () => new Map(proximityResults.map(r => [r.facility_id, r.distance_m / 1000])),
@@ -100,12 +153,46 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
     if (activeTriage.active) setCategoryFilter("all")
   }, [activeTriage.active])
 
-  const counts = {
-    all: facilities.length,
-    hospital: facilities.filter(f => f.category === "hospital").length,
-    ambulatory: facilities.filter(f => f.category === "ambulatory").length,
-    residential: facilities.filter(f => f.category === "residential").length,
+  const passesSubFilters = (f: Facility): boolean => {
+    // Hours and wait-time filters always applied on the frontend (RPC has no hours column,
+    // and wait_minutes is already annotated on every facility regardless of proximity mode)
+    if (openNow      && isOpenNow(f.weekday_hours)      === false) return false
+    if (open24h      && isOpen24h(f.weekday_hours)      === false) return false
+    if (openWeekends && isOpenWeekends(f.weekday_hours) === false) return false
+    if (!meetsWaitTimeFilter(waitTime, f.wait_minutes)) return false
+    return true
   }
+
+  // The nearby set after the hours and wait filters: what the nearest view and its chip counts are built from.
+  const nearbyAfterFilters = useMemo(() => {
+    if (!nearestOn) return []
+    const byId = new Map(facilities.filter(f => f.id != null).map(f => [f.id as string, f]))
+    return proximityResults.filter(r => {
+      const f = byId.get(r.facility_id)
+      return f !== undefined && passesSubFilters(f)
+    })
+  // passesSubFilters reads exactly these filter values
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nearestOn, facilities, proximityResults, openNow, open24h, openWeekends, waitTime])
+
+  const nearest = useMemo(
+    () => selectNearest(nearbyAfterFilters, categoryFilter, nearestLimit),
+    [nearbyAfterFilters, categoryFilter, nearestLimit],
+  )
+  // Keep popups open for every shown facility in the 3 -> 5 -> 10 progression.
+  const nearestIds = useMemo(
+    () => new Set(nearest.shown.map(r => r.facility_id)),
+    [nearest],
+  )
+
+  const counts = nearestOn
+    ? countByCategory(nearbyAfterFilters)
+    : {
+        all: facilities.length,
+        hospital: facilities.filter(f => f.category === "hospital").length,
+        ambulatory: facilities.filter(f => f.category === "ambulatory").length,
+        residential: facilities.filter(f => f.category === "residential").length,
+      }
 
   const highlighted = useMemo(
     () => facilities.find(f => f.id != null && f.id === highlightRequest?.id) ?? null,
@@ -113,6 +200,12 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
   )
 
   const displayedFacilities = useMemo(() => {
+    if (nearestOn) {
+      // Only the nearest few are drawn, in distance order; nothing while the nearby request is loading.
+      if (proximityLoading) return []
+      const byId = new Map(facilities.filter(f => f.id != null).map(f => [f.id as string, f]))
+      return nearest.shown.flatMap(r => byId.get(r.facility_id) ?? [])
+    }
     // When proximity results have loaded, they are already category-filtered by the DB.
     // When proximity is not active, apply category filter here on the full list.
     const proximityActive = proximity !== 'all' && !proximityLoading && proximityResults.length > 0
@@ -121,20 +214,14 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
       ? facilities.filter(f => f.id != null && distanceMap.has(f.id))
       : facilities.filter(f => categoryFilter === 'all' || f.category === categoryFilter)
 
-    // Hours and wait-time filters always applied on the frontend (RPC has no hours column,
-    // and wait_minutes is already annotated on every facility regardless of proximity mode)
-    return list.filter(f => {
-      if (openNow      && isOpenNow(f.weekday_hours)      === false) return false
-      if (open24h      && isOpen24h(f.weekday_hours)      === false) return false
-      if (openWeekends && isOpenWeekends(f.weekday_hours) === false) return false
-      if (!meetsWaitTimeFilter(waitTime, f.wait_minutes)) return false
-      return true
-    })
-  }, [facilities, proximity, proximityLoading, proximityResults, distanceMap, categoryFilter, openNow, open24h, openWeekends, waitTime])
+    return list.filter(passesSubFilters)
+  // passesSubFilters reads exactly the filter values listed here
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [facilities, proximity, proximityLoading, proximityResults, distanceMap, categoryFilter, openNow, open24h, openWeekends, waitTime, nearestOn, nearest])
 
   return (
     <div className="relative h-full w-full isolate">
-      <MapContainer center={cnTowerPos} zoom={12} scrollWheelZoom={false} zoomControl={!isMobile} className="h-full w-full z-0">
+      <MapContainer center={lookupAnchor ? [lookupAnchor.lat, lookupAnchor.lng] : cnTowerPos} zoom={12} scrollWheelZoom={false} zoomControl={!isMobile} className="h-full w-full z-0">
         <MapProvider activeTriage={activeTriage} recommendedId={recommendedId} isMobile={isMobile}>
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
@@ -145,9 +232,20 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
           />
           <MapFitBounds />
           <MapSizeGuard sizeVersion={sizeVersion} />
-          <MapClickHandler onMapClick={placePin} />
-          <ProximityAnchorView anchor={anchor} proximity={proximity} />
-          {manualPin && (
+          <MapClickHandler onMapClick={handleMapClick} />
+          <ProximityAnchorView anchor={anchor} proximity={proximity} suspended={nearestOn} />
+          {nearestOn && !proximityLoading && (
+            <NearestFit
+              anchor={anchor}
+              facilities={displayedFacilities}
+              nearestLimit={nearestLimit}
+              fitKey={`${anchor.lat},${anchor.lng}:${categoryFilter}:${nearest.shown.map(r => r.facility_id).join(',')}`}
+            />
+          )}
+          {manualPin && isLookupPin && (
+            <LookupPin lat={manualPin.lat} lng={manualPin.lng} label={lookupLabel} />
+          )}
+          {manualPin && !isLookupPin && (
             <Marker position={[manualPin.lat, manualPin.lng]} icon={manualPinIcon}>
               <Tooltip
                 direction="top"
@@ -193,6 +291,7 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
             triageCandidates={triageCandidates}
             pinnedIdRef={pinnedIdRef}
             distanceMap={distanceMap}
+            openIds={nearestOn ? nearestIds : undefined}
           />
           {/* User Location marker */}
           {(activeTriage.userCoords || geo.coords) && (
@@ -319,6 +418,16 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
               )
             })}
           </div>
+
+          {nearestOn && !proximityLoading && (
+            <NearestSummary
+              shownCount={nearest.shown.length}
+              radiusM={nearest.radiusM}
+              categoryLabel={CHIP_LABEL[categoryFilter]}
+              nextLimit={nextNearestLimit(nearestLimit)}
+              onShowMore={handleShowMore}
+            />
+          )}
 
           {/* Static/Interactive Sub-filters */}
           <div style={{
@@ -539,6 +648,7 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
                       key={opt.value}
                       onClick={() => {
                         setProximity(opt.value)
+                        setNearestMode(false)
                         setProxDropdownOpen(false)
                       }}
                       style={{
@@ -661,14 +771,17 @@ function MapClickHandler({ onMapClick }: { onMapClick: (lat: number, lng: number
 function ProximityAnchorView({
   anchor,
   proximity,
+  suspended,
 }: {
   anchor:    { lat: number; lng: number; source: string }
   proximity: string
+  /** True while the nearest view fits the map itself. Turning it off re-centres on the radius. */
+  suspended: boolean
 }) {
   const map = useMap()
 
   useEffect(() => {
-    if (proximity === 'all') return
+    if (proximity === 'all' || suspended) return
     // Zoom level: 13 for tight radius (10km), 11 for wide (25/50km)
     const zoom = proximity === '10 km' ? 13 : 11
     map.setView([anchor.lat, anchor.lng], zoom, { animate: true, duration: 0.8 })
@@ -676,7 +789,70 @@ function ProximityAnchorView({
   // anchor.source is intentionally NOT in the deps: we only re-center
   // when the user actively changes radius or moves the anchor point.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchor.lat, anchor.lng, proximity])
+  }, [anchor.lat, anchor.lng, proximity, suspended])
+
+  return null
+}
+
+// Popups open above their markers, so the fit leaves more room at the top than at the bottom.
+const FIT_PADDING_TOP_LEFT: L.PointTuple = [60, 300]
+const FIT_PADDING_BOTTOM_RIGHT: L.PointTuple = [60, 60]
+const FIT_MAX_ZOOM = 16
+
+function NearestFit({ anchor, facilities, nearestLimit, fitKey }: {
+  anchor: { lat: number; lng: number }
+  facilities: Facility[]
+  /** Current granular limit (3, 5, 10): 3 fits bounds, 5 keeps the zoom unless a place is out of view, 10 zooms out slightly. */
+  nearestLimit: number
+  /** Changes when the anchor or the shown places change; the map refits then and not on unrelated re-renders. */
+  fitKey: string
+}) {
+  const map = useMap()
+  const facilitiesRef = useRef(facilities)
+  facilitiesRef.current = facilities
+  const prevFitKeyRef = useRef<string | null>(null)
+  const prevLimitRef = useRef<number>(nearestLimit)
+
+  useEffect(() => {
+    const keyChanged = prevFitKeyRef.current !== fitKey
+    const limitChanged = prevLimitRef.current !== nearestLimit
+    prevFitKeyRef.current = fitKey
+    prevLimitRef.current = nearestLimit
+
+    if (keyChanged && nearestLimit === NEAREST_LIMIT) {
+      const topThree = facilitiesRef.current.slice(0, NEAREST_LIMIT)
+      const points: L.LatLngTuple[] = [[anchor.lat, anchor.lng], ...topThree.map((f): L.LatLngTuple => [f.lat, f.lng])]
+      map.fitBounds(L.latLngBounds(points), {
+        paddingTopLeft: FIT_PADDING_TOP_LEFT,
+        paddingBottomRight: FIT_PADDING_BOTTOM_RIGHT,
+        maxZoom: FIT_MAX_ZOOM,
+        animate: true,
+      })
+      return
+    }
+
+    if (limitChanged && nearestLimit === 10) {
+      // Stepping from 5 to 10 reduces the zoom slightly (-1 level) while keeping the current map center.
+      const nextZoom = Math.max(map.getZoom() - 1, 11)
+      map.setZoom(nextZoom, { animate: true })
+      return
+    }
+
+    // At 5 and 10 places (more places shown, or a chip change): never zoom in, only out, and only when a shown
+    // place or the pin would otherwise sit outside the view.
+    if (keyChanged || limitChanged) {
+      const points: L.LatLngTuple[] = [[anchor.lat, anchor.lng], ...facilitiesRef.current.map((f): L.LatLngTuple => [f.lat, f.lng])]
+      const bounds = L.latLngBounds(points)
+      if (!map.getBounds().contains(bounds)) {
+        map.fitBounds(bounds, {
+          paddingTopLeft: FIT_PADDING_TOP_LEFT,
+          paddingBottomRight: FIT_PADDING_BOTTOM_RIGHT,
+          maxZoom: map.getZoom(),
+          animate: true,
+        })
+      }
+    }
+  }, [map, anchor.lat, anchor.lng, fitKey, nearestLimit])
 
   return null
 }

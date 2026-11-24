@@ -133,3 +133,16 @@ export function getFacilityIcon(
     popupAnchor: [0, -(svgSize / 2 + 4)],
   })
 }
+
+// The pin dropped by the landing page lookup: a mint marker with a white ring, distinct from the orange
+// manual pin and from the round GPS dot. Its popup carries the looked-up place name.
+export const lookupPinIcon = L.divIcon({
+  className: '',
+  html: `<svg xmlns="http://www.w3.org/2000/svg" width="34" height="44" viewBox="0 0 34 44">
+    <path d="M17 42C17 42 3 27 3 16a14 14 0 0 1 28 0c0 11-14 26-14 26z" fill="#061219" stroke="#48F6C1" stroke-width="2.5"/>
+    <circle cx="17" cy="16" r="6" fill="#48F6C1"/>
+  </svg>`,
+  iconSize:    [34, 44],
+  iconAnchor:  [17, 42],
+  popupAnchor: [0, -40],
+})

@@ -199,6 +199,24 @@ export interface AppConfig {
   downtown_fallback: { lat: number; lng: number }
   modes_enabled:     TravelModeKey[]
   routes_up_front?:  number
+  lookup_enabled:    boolean
+}
+
+export interface GeocodeRequest {
+  text: string
+}
+
+export interface GeocodeResult {
+  lat:   number
+  lng:   number
+  label: string
+}
+
+export type GeocodeErrorCode = "not_found" | "busy" | "daily_cap" | "disabled" | "unavailable"
+
+export interface GeocodeError {
+  code:         GeocodeErrorCode
+  retry_after?: number
 }
 
 export type Thumb = "up" | "down"

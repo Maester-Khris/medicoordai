@@ -150,3 +150,18 @@ def test_a_reserved_slot_type_is_rejected_on_a_tapped_answer() -> None:
         SendMessageRequest(
             session_id=_SID, content="3", answer={"slot_type": "pain_band", "option_id": "mild"}
         )
+
+
+def test_geocode_request_strips_and_validates_text() -> None:
+    from models import GeocodeRequest
+
+    assert GeocodeRequest(text="  100 Queen St W ").text == "100 Queen St W"
+    for bad in ("", "   ", "x" * 121, "a\x00b"):
+        with pytest.raises(ValidationError):
+            GeocodeRequest(text=bad)
+
+
+def test_app_config_serializes_lookup_enabled() -> None:
+    cfg = AppConfig(demo_mode=True, starter_prompts=[], downtown_fallback={"lat": 1.0, "lng": 2.0},
+                    modes_enabled=["car"], lookup_enabled=True)
+    assert cfg.model_dump()["lookup_enabled"] is True

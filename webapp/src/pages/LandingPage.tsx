@@ -7,6 +7,7 @@ import { useConfig } from '../hooks/useConfig'
 import { useDocumentHead } from '../hooks/useDocumentHead'
 import { loadAnalytics } from '../lib/analytics'
 import { HeroMap3D } from '../components/landing/heroMap3d/HeroMap3D'
+import { LookupBox } from '../components/landing/LookupBox'
 import {
   MagnifyingGlass,
   Command,
@@ -334,6 +335,8 @@ export default function LandingPage() {
                 Go to the map
               </button>
             </div>
+
+            {config.lookup_enabled && <LookupBox />}
 
             {/* Hidden until the LLM text-to-map navigation lands: the omni-input, its command menu, the
                 sample-query chips and the parse preview. Set SHOW_OMNI_INPUT to true to restore. It is not a

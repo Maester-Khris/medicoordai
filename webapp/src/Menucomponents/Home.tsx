@@ -1,15 +1,21 @@
-import { useState, useEffect } from 'react'
-import type { Facility, Message, Session, ConversationsCache } from '@shared/types'
+import { useState, useEffect, useRef } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import type { Facility, Message, Session, ConversationsCache, GeocodeResult } from '@shared/types'
 import type { SendResult } from '../hooks/useConversations'
 import { MapPanel } from '../components/map'
 import { ChatPanel } from './subcomponent/ChatPanel'
+import { CollapsedChatEntry } from './subcomponent/CollapsedChatEntry'
 import { LoginModal } from '../components/auth/LoginModal'
 import { UserMenu } from '../components/auth/UserMenu'
 import { WebNavBar } from '../components/WebNavBar'
 import { useAuth } from '../auth/useAuth'
 import { useProfile } from '../hooks/useProfile'
 import { useGeolocation } from '../hooks/useGeolocation'
+import { useConfig } from '../hooks/useConfig'
 import { useTriageState } from '../hooks/useTriageState'
+import { lookupUrl, readLookupAnchor, type LookupAnchor } from '../lib/lookupAnchor'
+import { initialChatOpen } from '../lib/chatLayout'
+import { readPinLabel } from '../lib/nearestFirst'
 
 interface HomeProps {
   facilities: Facility[]
@@ -38,6 +44,32 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
   const [sessionKey, setSessionKey] = useState(0)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [modalTab, setModalTab] = useState<"signin" | "signup">("signin")
+  const location = useLocation()
+  const navigate = useNavigate()
+  const { lookup_enabled: lookupEnabled } = useConfig()
+  const [lookupPin, setLookupPin] = useState<LookupAnchor | null>(readLookupAnchor)
+  const [lookupLabel, setLookupLabel] = useState<string | null>(() => readPinLabel(location.state))
+  const [chatOpen, setChatOpen] = useState(() => initialChatOpen(lookupPin))
+  // Set when the visitor collapses the chat themselves, so the rail takes focus from the hidden button.
+  const [collapsedByVisitor, setCollapsedByVisitor] = useState(false)
+  const chatWrapperRef = useRef<HTMLDivElement>(null)
+  const prevChatOpenRef = useRef(chatOpen)
+
+  const handleAddressChange = (result: GeocodeResult): void => {
+    setLookupPin({ lat: result.lat, lng: result.lng })
+    setLookupLabel(result.label)
+    // Through the router, so its history state stays intact: rounded coordinates in the URL (never the typed
+    // text) and the label in navigation state, which survives a reload.
+    navigate(lookupUrl(result.lat, result.lng), { replace: true, state: { label: result.label } })
+  }
+
+  useEffect(() => {
+    // Move keyboard focus into the chat input only when opening from the collapsed rail.
+    if (chatOpen && !prevChatOpenRef.current) {
+      chatWrapperRef.current?.querySelector<HTMLElement>('textarea, input')?.focus()
+    }
+    prevChatOpenRef.current = chatOpen
+  }, [chatOpen])
 
   const handleNewConversation = () => {
     triageReset()
@@ -96,8 +128,22 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
       {/* Body — sidebar left (40%) + map right (60%) */}
       <div className="flex flex-1 overflow-hidden" style={{ padding: '12px 16px 12px', gap: 12 }}>
 
+        {!chatOpen && (
+          <CollapsedChatEntry
+            onOpen={() => { setCollapsedByVisitor(false); setChatOpen(true) }}
+            // The address box needs the lookup route, so it only appears when lookup is on.
+            onAddressChange={lookupEnabled ? handleAddressChange : undefined}
+            currentLabel={lookupLabel}
+            focusOnMount={collapsedByVisitor}
+          />
+        )}
+
         {/* Chat sidebar — LEFT, 25% */}
-        <div className="flex-[1] overflow-hidden relative min-w-[260px]" style={GLASS_PANEL}>
+        <div
+          ref={chatWrapperRef}
+          className="flex-[1] overflow-hidden relative min-w-[260px] motion-safe:transition-[flex] motion-safe:duration-200"
+          style={chatOpen ? GLASS_PANEL : { ...GLASS_PANEL, display: 'none' }}
+        >
           <ChatPanel
             key={sessionKey}
             user={user}
@@ -112,6 +158,8 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
             onModeChange={mode => { void changeMode(mode) }}
             onSelectFacility={selectFacility}
             onNewConversation={handleNewConversation}
+            // Collapsing belongs to lookup arrivals; everyone else keeps the chat as it was.
+            onCollapse={lookupPin !== null ? () => { setCollapsedByVisitor(true); setChatOpen(false) } : undefined}
             busyUntil={busyUntil}
           />
         </div>
@@ -122,8 +170,12 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
             facilities={facilities}
             facilitiesLoading={facilitiesLoading}
             triage={triage}
+            // Opening or collapsing the chat changes the map width; Leaflet only notices when told.
+            sizeVersion={chatOpen ? 1 : 0}
             onClear={handleNewConversation}
             onModeChange={mode => { void changeMode(mode) }}
+            lookupAnchorOverride={lookupPin}
+            lookupLabelOverride={lookupLabel}
           />
         </div>
       </div>
