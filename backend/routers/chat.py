@@ -240,7 +240,7 @@ async def _run_turn(
             log_routing_comparison, body.lat, body.lng, triage["recommended_facility"],
         )
 
-    return _ser({"user_message": user_msg, "assistant_message": assistant_msg, "triage": triage, "question": question})
+    return _ser({"user_message": user_msg, "assistant_message": assistant_msg, "triage": triage, "question": question, "summary": result.get("summary")})
 
 
 @router.post("/message", response_model=None)

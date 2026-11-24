@@ -12,7 +12,9 @@ from config import (
     groundedness_guard_mode,
     llm_retry_attempts,
     red_flag_floor_mode,
+    situation_summary_enabled,
     slot_buttons_enabled,
+    summary_timeout_seconds,
 )
 from graph.base import GraphContextProvider
 from graph.factory import get_graph_provider
@@ -28,6 +30,7 @@ from services import facility_load
 from services.proximity import find_nearest_facilities
 from services.red_flags import RedFlag, find_red_flags
 from services.recommendation import rank_facilities
+from services.situation_summary import build_summary
 from services.triage_eval import check_emergency_mismatch, check_facility_groundedness, reply_problem
 from starlette.concurrency import run_in_threadpool
 
@@ -107,6 +110,7 @@ def get_llm_client() -> BaseLLMClient:
 
 CLASSIFY_TEMPERATURE = 0.2
 RESPONSE_TEMPERATURE = 0.3
+SUMMARY_TOKEN_RESERVE = 2000  # the room the extract call needs
 
 
 def triage_max_followups() -> int:
@@ -215,6 +219,7 @@ class _TurnContext:
     conversation_id: str | None
     capped: bool
     tokens_used: int = field(default=0)
+    spent_before: int = 0
     user_texts: list[str] = field(default_factory=list)  # every message the patient has sent, current last
 
 
@@ -383,7 +388,7 @@ class LLMAgent:
         if capped:
             LLM_CAP_REACHED.inc()
             logger.warning("conversation_cap_reached", extra={"spent_tokens": spent})
-        return _TurnContext(conversation_id=conversation_id, capped=capped)
+        return _TurnContext(conversation_id=conversation_id, capped=capped, spent_before=spent)
 
     async def _chat(self, ctx: _TurnContext, **call: object) -> LLMResponse:
         """The one place a model call is made and its tokens are counted."""
@@ -594,6 +599,8 @@ class LLMAgent:
             logger.warning("reply_replaced_by_template", extra={"problem": problem, "severity": severity})
             response_text = capped_reply(severity, recommended_facility, capped=False)
 
+        summary = await self._situation_summary(severity, user_texts, ctx)
+
         return {
             "response": response_text,
             "severity": severity,
@@ -603,7 +610,43 @@ class LLMAgent:
             "turn_type": "triage",
             "cap_reached": ctx.capped,
             "tokens_used": ctx.tokens_used,
+            "summary": summary,
         }
+
+    async def _situation_summary(self, severity: str, user_texts: list[str], ctx: _TurnContext) -> dict | None:
+        """Build a verified or fallback situation summary on the final triage turn when enabled and within budget."""
+        if (
+            not situation_summary_enabled()
+            or ctx.capped
+            or ctx.spent_before + ctx.tokens_used + SUMMARY_TOKEN_RESERVE > llm_conversation_token_cap()
+        ):
+            return None
+
+        async def complete(prompt: str) -> str:
+            resp = await self._chat(
+                ctx, messages=[LLMMessage(role="user", content=prompt)], tools=None, temperature=0.0
+            )
+            return resp.content or ""
+
+        outcome = await build_summary(
+            user_texts=user_texts,
+            severity=severity,
+            floor_active=bool(find_red_flags(user_texts)),
+            complete=complete,
+            emergent_opener=EMERGENT_OPENER,
+            timeout=summary_timeout_seconds(),
+        )
+        if outcome.rejected_check:
+            logger.warning("summary_rejected", extra={"check": outcome.rejected_check})
+        if outcome.skipped:
+            logger.info("summary_skipped", extra={"reason": outcome.skipped})
+        if outcome.summary is not None:
+            logger.info(
+                "summary_shown",
+                extra={"kind": outcome.summary.kind, "evidence_count": len(outcome.summary.evidence)},
+            )
+            return outcome.summary.model_dump(mode="json")
+        return None
 
     async def _generate_grounded_response(
         self,

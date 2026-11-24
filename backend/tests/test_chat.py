@@ -774,3 +774,21 @@ class TestSlotQuestions:
              patch("routers.chat.guest_store.record_slot_event", side_effect=RuntimeError("db down")):
             resp = _guest_client().post("/chat/message", json={"session_id": FAKE_SESSION_ID, "content": "hi"})
         assert resp.status_code == 200 and resp.json()["question"] == _QUESTION
+
+
+# ── Situation summary field ───────────────────────────────────────────────────
+
+_SUMMARY = {"kind": "fallback", "severity": "urgent", "evidence": [],
+            "closing": "Based on what you shared, we assessed this as urgent."}
+
+
+class TestSituationSummaryField:
+    def test_a_triage_turn_passes_the_summary_through(self):
+        resp, _, _ = _slot_turn({"turn_type": "triage", "severity": "urgent", "reasoning": "r", "summary": _SUMMARY})
+        assert resp.status_code == 200
+        assert resp.json()["summary"] == _SUMMARY
+
+    def test_a_turn_without_a_summary_returns_null(self):
+        resp, _, _ = _slot_turn({})
+        assert resp.status_code == 200
+        assert resp.json()["summary"] is None
