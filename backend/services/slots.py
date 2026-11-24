@@ -34,3 +34,15 @@ def is_valid_tap(answer: TappedAnswer, content: str) -> bool:
 
 def has_single_question(text: str) -> bool:
     return text.count("?") == 1
+
+
+MAX_QUESTION_CHARS = 300
+
+
+def tool_question(raw: object) -> str | None:
+    """The question a model put inside its ask_slot call, or None when it is not safe to show: it must be a
+    string, short, and hold exactly one question mark (the same rule as the message text)."""
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    return text if text and len(text) <= MAX_QUESTION_CHARS and has_single_question(text) else None

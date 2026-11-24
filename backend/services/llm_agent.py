@@ -19,7 +19,7 @@ from graph.factory import get_graph_provider
 from llm.base import BaseLLMClient, LLMMessage, LLMResponse
 from llm.spend import SpendStore, conversation_cap_reached
 from llm.tools import ALL_TOOLS, ASK_SLOT, TRIAGE_RESPONSE
-from services.slots import build_question, has_single_question
+from services.slots import build_question, has_single_question, tool_question
 
 VALID_SEVERITIES = frozenset(TRIAGE_RESPONSE.parameters["severity"]["enum"])  # routine | moderate | urgent | emergent
 from metrics import LLM_CAP_REACHED
@@ -233,24 +233,27 @@ def _followup(text: str, ctx: _TurnContext, question: dict | None = None) -> dic
     }
 
 
-def _slot_question(text: str | None, tool_calls: list[dict]) -> dict | None:
-    """The tappable question for this turn, or None when the model's output is not safe to turn into buttons.
+def _slot_turn(text: str | None, tool_calls: list[dict]) -> tuple[str | None, dict | None]:
+    """The text to show and the tappable question for a turn that called ask_slot.
 
-    The model's output is untrusted: the slot must be in the closed table, the text must hold exactly one
-    question, and the arguments must parse. Anything else is a plain typed question.
+    The model's output is untrusted: the slot must be in the closed table and the arguments must parse. The
+    question text is the message when it holds exactly one question, else the question inside the tool call
+    (some providers send either text or the call, not both). Anything else is a plain typed question.
     """
-    if not text or not has_single_question(text):
-        return None
     for call in tool_calls:
         if call["name"] != ASK_SLOT.name:
             continue
         try:
-            slot_type = json.loads(call["arguments"]).get("slot_type", "")
+            args = json.loads(call["arguments"])
+            slot_type = args.get("slot_type", "")
         except (ValueError, AttributeError):
-            return None
+            return text, None
+        shown = text if text and has_single_question(text) else tool_question(args.get("question"))
         question = build_question(slot_type if isinstance(slot_type, str) else "")
-        return question.model_dump() if question else None
-    return None
+        if shown is None or question is None:
+            return text, None
+        return shown, question.model_dump()
+    return text, None
 
 
 class LLMAgent:
@@ -475,8 +478,8 @@ class LLMAgent:
             if any(c["name"] == ASK_SLOT.name for c in resp.tool_calls):
                 # No triage_response in this turn (it would have returned above), so this is a follow-up.
                 # With the flag off the call is ignored: the text goes out as a typed question.
-                question = _slot_question(resp.content, resp.tool_calls) if slot_buttons_enabled() else None
-                return _followup(resp.content or "Could you tell me more about your symptoms?", ctx, question)
+                text, question = _slot_turn(resp.content, resp.tool_calls) if slot_buttons_enabled() else (resp.content, None)
+                return _followup(text or "Could you tell me more about your symptoms?", ctx, question)
             logger.warning("unexpected_tool_call")
             return _followup("I need a bit more information. Can you describe your symptoms?", ctx)
 

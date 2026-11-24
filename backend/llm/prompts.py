@@ -90,9 +90,10 @@ Ask at most two, and put them on separate lines.
 When you have enough information: call triage_response immediately.
 """
 _SLOT_BUTTONS_STYLE = """\
-- When your single question can be answered with yes, no or not sure, also call ask_slot with \
-slot_type "yes_no_unsure", and write the question in your message with exactly one question mark. \
-Never call ask_slot together with triage_response, and never for a question that needs a longer answer.
+- When your single question can be answered with yes, no or not sure, call ask_slot with slot_type \
+"yes_no_unsure" and put the question in its question argument: one short warm sentence with exactly \
+one question mark. You may also write it as your message. Never call ask_slot together with \
+triage_response, and never for a question that needs a longer answer (how long, how bad, describe it).
 """
 
 

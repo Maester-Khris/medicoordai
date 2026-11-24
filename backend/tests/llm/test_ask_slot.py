@@ -70,6 +70,45 @@ def test_an_ask_slot_with_no_text_uses_the_generic_line_and_no_question() -> Non
     assert result["response"] == "Could you tell me more about your symptoms?"
 
 
+def test_a_question_inside_the_tool_call_is_used_when_the_message_has_no_text() -> None:
+    result = _run(_Scripted(_reply(None, _call("ask_slot", slot_type="yes_no_unsure", question=QUESTION))))
+    assert result["response"] == QUESTION
+    assert result["question"] == build_question("yes_no_unsure").model_dump()
+
+
+def test_a_question_inside_the_tool_call_replaces_a_message_with_two_question_marks() -> None:
+    result = _run(_Scripted(_reply("Fever? Cough?", _call("ask_slot", slot_type="yes_no_unsure", question=QUESTION))))
+    assert result["response"] == QUESTION and result["question"] is not None
+
+
+def test_the_message_text_wins_when_both_hold_one_question() -> None:
+    result = _run(_Scripted(_reply(QUESTION, _call("ask_slot", slot_type="yes_no_unsure", question="Is it sharp?"))))
+    assert result["response"] == QUESTION and result["question"] is not None
+
+
+@pytest.mark.parametrize("bad", ["Fever? Cough?", "", "no question mark", "x" * 400 + "?"])
+def test_a_bad_tool_question_is_not_turned_into_buttons(bad: str) -> None:
+    result = _run(_Scripted(_reply(None, _call("ask_slot", slot_type="yes_no_unsure", question=bad))))
+    assert result["question"] is None
+    assert result["response"] == "Could you tell me more about your symptoms?"
+
+
+def test_a_non_string_tool_question_is_ignored() -> None:
+    bad = {"id": "1", "name": "ask_slot", "arguments": json.dumps({"slot_type": "yes_no_unsure", "question": ["a?"]})}
+    result = _run(_Scripted(_reply(None, bad)))
+    assert result["question"] is None
+
+
+def test_the_tool_question_is_ignored_with_the_flag_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SLOT_BUTTONS_ENABLED", raising=False)
+    result = _run(_Scripted(_reply(None, _call("ask_slot", slot_type="yes_no_unsure", question=QUESTION))))
+    assert result["question"] is None and result["response"] != QUESTION
+
+
+def test_ask_slot_declares_a_question_parameter() -> None:
+    assert "question" in ASK_SLOT.parameters and "slot_type" in ASK_SLOT.required
+
+
 def test_malformed_ask_slot_arguments_fall_back_to_typed() -> None:
     bad = {"id": "1", "name": "ask_slot", "arguments": "{not json"}
     result = _run(_Scripted(_reply(QUESTION, bad)))

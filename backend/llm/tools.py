@@ -41,10 +41,10 @@ ALL_TOOLS = [TRIAGE_RESPONSE]
 ASK_SLOT = ToolDefinition(
     name="ask_slot",
     description=(
-        "Call this together with your question text when that single question can be answered "
-        "with yes, no or not sure, so the patient can tap an answer. Your message must still "
-        "contain the question itself with exactly one question mark. Never call this together "
-        "with triage_response."
+        "Call this when your single follow-up question can be answered with yes, no or not sure, "
+        "so the patient can tap an answer. Put the question itself in the question argument: it is "
+        "the text the patient will read, so it must be one short warm sentence with exactly one "
+        "question mark. Never call this together with triage_response."
     ),
     parameters={
         "slot_type": {
@@ -52,8 +52,12 @@ ASK_SLOT = ToolDefinition(
             "enum": list(ACTIVE_SLOT_TYPES),
             "description": "The kind of answer the question expects",
         },
+        "question": {
+            "type": "string",
+            "description": "The question to show the patient: one sentence, exactly one question mark",
+        },
     },
-    required=["slot_type"],
+    required=["slot_type", "question"],
 )
 
 # ASK_SLOT is offered to the model only when SLOT_BUTTONS_ENABLED; ALL_TOOLS stays as it was.
