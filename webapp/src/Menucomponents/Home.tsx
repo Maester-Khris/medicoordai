@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import type { Facility, Message, Session, ConversationsCache, GeocodeResult } from '@shared/types'
 import type { SendResult } from '../hooks/useConversations'
 import { MapPanel } from '../components/map'
@@ -11,6 +11,7 @@ import { WebNavBar } from '../components/WebNavBar'
 import { useAuth } from '../auth/useAuth'
 import { useProfile } from '../hooks/useProfile'
 import { useGeolocation } from '../hooks/useGeolocation'
+import { useConfig } from '../hooks/useConfig'
 import { useTriageState } from '../hooks/useTriageState'
 import { lookupUrl, readLookupAnchor, type LookupAnchor } from '../lib/lookupAnchor'
 import { initialChatOpen } from '../lib/chatLayout'
@@ -44,19 +45,22 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [modalTab, setModalTab] = useState<"signin" | "signup">("signin")
   const location = useLocation()
+  const navigate = useNavigate()
+  const { lookup_enabled: lookupEnabled } = useConfig()
   const [lookupPin, setLookupPin] = useState<LookupAnchor | null>(readLookupAnchor)
   const [lookupLabel, setLookupLabel] = useState<string | null>(() => readPinLabel(location.state))
   const [chatOpen, setChatOpen] = useState(() => initialChatOpen(lookupPin))
+  // Set when the visitor collapses the chat themselves, so the rail takes focus from the hidden button.
+  const [collapsedByVisitor, setCollapsedByVisitor] = useState(false)
   const chatWrapperRef = useRef<HTMLDivElement>(null)
   const prevChatOpenRef = useRef(chatOpen)
 
   const handleAddressChange = (result: GeocodeResult): void => {
     setLookupPin({ lat: result.lat, lng: result.lng })
     setLookupLabel(result.label)
-    // Update the browser URL to the rounded coordinates without reloading or putting typed text in the URL.
-    if (typeof window !== 'undefined') {
-      window.history.replaceState({ label: result.label }, '', lookupUrl(result.lat, result.lng))
-    }
+    // Through the router, so its history state stays intact: rounded coordinates in the URL (never the typed
+    // text) and the label in navigation state, which survives a reload.
+    navigate(lookupUrl(result.lat, result.lng), { replace: true, state: { label: result.label } })
   }
 
   useEffect(() => {
@@ -126,9 +130,11 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
 
         {!chatOpen && (
           <CollapsedChatEntry
-            onOpen={() => setChatOpen(true)}
-            onAddressChange={handleAddressChange}
+            onOpen={() => { setCollapsedByVisitor(false); setChatOpen(true) }}
+            // The address box needs the lookup route, so it only appears when lookup is on.
+            onAddressChange={lookupEnabled ? handleAddressChange : undefined}
             currentLabel={lookupLabel}
+            focusOnMount={collapsedByVisitor}
           />
         )}
 
@@ -152,7 +158,8 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
             onModeChange={mode => { void changeMode(mode) }}
             onSelectFacility={selectFacility}
             onNewConversation={handleNewConversation}
-            onCollapse={() => setChatOpen(false)}
+            // Collapsing belongs to lookup arrivals; everyone else keeps the chat as it was.
+            onCollapse={lookupPin !== null ? () => { setCollapsedByVisitor(true); setChatOpen(false) } : undefined}
             busyUntil={busyUntil}
           />
         </div>

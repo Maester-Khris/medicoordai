@@ -90,15 +90,14 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
   const lookupLabel = lookupLabelOverride !== undefined ? lookupLabelOverride : routePinLabel
   const [nearestMode, setNearestMode] = useState(lookupAnchor !== null)
   const [nearestLimit, setNearestLimit] = useState<number>(NEAREST_LIMIT)
-  const prevLookupKeyRef = useRef<string | null>(
-    lookupAnchor ? `${lookupAnchor.lat},${lookupAnchor.lng}` : null,
-  )
+  // Compared by identity: each address the visitor submits is a new object, so typing the same address
+  // again still returns the map to the nearest view.
+  const prevLookupAnchorRef = useRef<LookupAnchor | null>(lookupAnchor)
 
   useEffect(() => {
-    const nextKey = lookupAnchor ? `${lookupAnchor.lat},${lookupAnchor.lng}` : null
-    if (nextKey !== null && nextKey !== prevLookupKeyRef.current) {
-      prevLookupKeyRef.current = nextKey
-      placePin(lookupAnchor!.lat, lookupAnchor!.lng)
+    if (lookupAnchor !== null && lookupAnchor !== prevLookupAnchorRef.current) {
+      prevLookupAnchorRef.current = lookupAnchor
+      placePin(lookupAnchor.lat, lookupAnchor.lng)
       setProximity(LOOKUP_PROXIMITY)
       setNearestLimit(NEAREST_LIMIT)
       setNearestMode(true)
@@ -240,7 +239,7 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
               anchor={anchor}
               facilities={displayedFacilities}
               nearestLimit={nearestLimit}
-              fitKey={`${anchor.lat},${anchor.lng}:${categoryFilter}:${nearest.shown.slice(0, NEAREST_LIMIT).map(r => r.facility_id).join(',')}`}
+              fitKey={`${anchor.lat},${anchor.lng}:${categoryFilter}:${nearest.shown.map(r => r.facility_id).join(',')}`}
             />
           )}
           {manualPin && isLookupPin && (
@@ -803,9 +802,9 @@ const FIT_MAX_ZOOM = 16
 function NearestFit({ anchor, facilities, nearestLimit, fitKey }: {
   anchor: { lat: number; lng: number }
   facilities: Facility[]
-  /** Current granular limit (3, 5, 10): 3 fits bounds, 5 keeps the current zoom, 10 zooms out slightly. */
+  /** Current granular limit (3, 5, 10): 3 fits bounds, 5 keeps the zoom unless a place is out of view, 10 zooms out slightly. */
   nearestLimit: number
-  /** Changes when the anchor or the top-3 shown places change; the map refits then and not on unrelated re-renders. */
+  /** Changes when the anchor or the shown places change; the map refits then and not on unrelated re-renders. */
   fitKey: string
 }) {
   const map = useMap()
@@ -836,8 +835,23 @@ function NearestFit({ anchor, facilities, nearestLimit, fitKey }: {
       // Stepping from 5 to 10 reduces the zoom slightly (-1 level) while keeping the current map center.
       const nextZoom = Math.max(map.getZoom() - 1, 11)
       map.setZoom(nextZoom, { animate: true })
+      return
     }
-    // Stepping from 3 to 5 intentionally keeps the current zoom and center unchanged.
+
+    // At 5 and 10 places (more places shown, or a chip change): never zoom in, only out, and only when a shown
+    // place or the pin would otherwise sit outside the view.
+    if (keyChanged || limitChanged) {
+      const points: L.LatLngTuple[] = [[anchor.lat, anchor.lng], ...facilitiesRef.current.map((f): L.LatLngTuple => [f.lat, f.lng])]
+      const bounds = L.latLngBounds(points)
+      if (!map.getBounds().contains(bounds)) {
+        map.fitBounds(bounds, {
+          paddingTopLeft: FIT_PADDING_TOP_LEFT,
+          paddingBottomRight: FIT_PADDING_BOTTOM_RIGHT,
+          maxZoom: map.getZoom(),
+          animate: true,
+        })
+      }
+    }
   }, [map, anchor.lat, anchor.lng, fitKey, nearestLimit])
 
   return null
