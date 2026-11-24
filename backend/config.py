@@ -212,3 +212,10 @@ def lookup_min_confidence() -> float:
 
 def lookup_caller_salt() -> str | None:
     return os.environ.get("LOOKUP_CALLER_SALT", "").strip() or None
+
+
+def trusted_ip_header() -> str:
+    """The one request header the rate limiter takes the caller's address from: x-forwarded-for (default, the
+    right-most hop) or x-real-ip, for a proxy that overwrites it. Anything else falls back to the default."""
+    value = os.environ.get("TRUSTED_IP_HEADER", "").strip().lower()
+    return value if value in ("x-forwarded-for", "x-real-ip") else "x-forwarded-for"

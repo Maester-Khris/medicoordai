@@ -295,6 +295,7 @@ one `env_setting_invalid` warning.
 | `RATE_LIMIT_CHAT_GUEST`, `RATE_LIMIT_CHAT_IP` | 10, 30 | Chat messages per guest and per IP per 10 minutes |
 | `RATE_LIMIT_ROUTES_GUEST`, `RATE_LIMIT_ROUTES_IP` | 60, 180 | Route requests per guest and per IP per 10 minutes |
 | `LOOKUP_ENABLED` | on | `POST /geocode` and the landing page lookup box; set to false (or 0, no, off) to turn them off |
+| `TRUSTED_IP_HEADER` | x-forwarded-for | The one header the rate limiter reads the caller's address from (the right-most `X-Forwarded-For` hop); set `x-real-ip` only if the proxy overwrites it. A client can type any other header |
 | `LOOKUP_DAILY_CAP` | 1000 (1 or more) | Geoapify credits the lookup may spend per UTC day |
 | `LOOKUP_MIN_CONFIDENCE_PERCENT` | 70 (1 to 100) | Lowest Geoapify match confidence a lookup result may have; below it the answer is `not_found` |
 | `LOOKUP_BBOX` | `-80.2,43.4,-78.8,44.1` | Lookup area, lng/lat min then max |

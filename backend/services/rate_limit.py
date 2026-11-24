@@ -12,7 +12,7 @@ import sentry_sdk
 from fastapi.responses import JSONResponse
 from starlette.requests import Request
 
-from config import env_int
+from config import env_int, trusted_ip_header
 from services.wait_times import redis_client
 
 logger = logging.getLogger(__name__)
@@ -30,12 +30,16 @@ LOOKUP_IP_LIMIT = 20
 
 
 def client_ip(request: Request) -> str:
-    real_ip = request.headers.get("x-real-ip", "").strip()
-    if real_ip:
-        return real_ip
-    forwarded = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",") if part.strip()]
-    if forwarded:
-        return forwarded[-1]  # right-most: appended by our proxy, not typed by the client
+    """The caller's address for rate limits. Trusts exactly one proxy-set header (TRUSTED_IP_HEADER), because a
+    client can type any other: by default the right-most X-Forwarded-For hop, which our proxy appends."""
+    if trusted_ip_header() == "x-real-ip":
+        real_ip = request.headers.get("x-real-ip", "").strip()
+        if real_ip:
+            return real_ip
+    else:
+        forwarded = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",") if part.strip()]
+        if forwarded:
+            return forwarded[-1]
     return request.client.host if request.client else "unknown"
 
 
