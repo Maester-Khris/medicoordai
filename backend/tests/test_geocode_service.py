@@ -159,7 +159,7 @@ def _result_with(rank: object) -> dict:
     return {"results": [entry]}
 
 
-@pytest.mark.parametrize("rank", [{"confidence": 0.2}, {"confidence": 0.49}, {}, None, {"confidence": "high"}])
+@pytest.mark.parametrize("rank", [{"confidence": 0.2}, {"confidence": 0.5}, {"confidence": 0.69}, {}, None, {"confidence": "high"}])
 def test_low_or_missing_confidence_is_not_found_and_cached_one_hour(fake_redis: FakeRedis, rank: object) -> None:
     with pytest.raises(geocode_service.GeocodeFailure) as exc:
         run("dibitchi pintin", Geoapify(_result_with(rank)))
@@ -171,11 +171,11 @@ def test_low_or_missing_confidence_is_not_found_and_cached_one_hour(fake_redis: 
 def test_confidence_at_the_threshold_is_accepted_and_the_threshold_is_configurable(
     fake_redis: FakeRedis, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    result, _ = run("danforth", Geoapify(_result_with({"confidence": 0.5})))
+    result, _ = run("danforth", Geoapify(_result_with({"confidence": 0.7})))
     assert result.label.startswith("Dibitchi")
-    monkeypatch.setenv("LOOKUP_MIN_CONFIDENCE_PERCENT", "80")
+    monkeypatch.setenv("LOOKUP_MIN_CONFIDENCE_PERCENT", "90")
     with pytest.raises(geocode_service.GeocodeFailure) as exc:
-        run("another place", Geoapify(_result_with({"confidence": 0.7})))
+        run("another place", Geoapify(_result_with({"confidence": 0.8})))
     assert exc.value.code == "not_found"
 
 

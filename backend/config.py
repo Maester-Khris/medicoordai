@@ -207,7 +207,7 @@ def lookup_bbox() -> tuple[float, float, float, float]:
 def lookup_min_confidence() -> float:
     """Lowest Geoapify rank.confidence (0 to 1) a lookup result may have. Below it the text is treated as not found,
     so nonsense or half-matching text does not drop the map on a fuzzy best guess."""
-    return env_int("LOOKUP_MIN_CONFIDENCE_PERCENT", 50, minimum=1, maximum=100) / 100
+    return env_int("LOOKUP_MIN_CONFIDENCE_PERCENT", 70, minimum=1, maximum=100) / 100
 
 
 def lookup_caller_salt() -> str | None:
