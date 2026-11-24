@@ -2,8 +2,8 @@
 
 The taps for pain, duration and onset record their closed ids in `slot_type` and `option_id`.
 This migration is expand-only: both checks only get wider, so the running API keeps working.
-Deploy together with the backend that sends the new slot types. This branch has no 0006 file
-(it lives on the lookup branch), so the chain only resolves with lookup's file present.
+Deploy together with the backend that sends the new slot types. Rehearsed on the local throwaway
+database: upgrade, downgrade (rows with the new values deleted) and upgrade again.
 Message text is never stored.
 
 Revision ID: 0008

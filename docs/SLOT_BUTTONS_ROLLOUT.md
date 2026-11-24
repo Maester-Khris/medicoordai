@@ -10,7 +10,7 @@ Design: `docs/superpowers/specs/2026-11-24-tap-answer-slots-design.md`. The butt
 
 Both stay **off at deploy**. With either off the legacy prompt is byte-identical and `question` is always `null`. Rollback is turning `SLOT_BUTTONS_ENABLED` off: no migration step, the chat path is as before.
 
-Database: migration `0008` only widens two checks on `events` (expand-only). Deploy it together with the backend. This branch has no `0006` file (it lives on the lookup branch), so the chain resolves only with that file present.
+Database: migration `0008` only widens two checks on `events` (expand-only). Deploy it together with the backend. It revises `0007`. Rehearsed on the local throwaway database (upgrade, downgrade, upgrade again) on 2026-11-24; the rows with the new values are deleted by the downgrade.
 
 ## Gate before the flag may merge
 Run the 27 vignettes with the flags on, once per provider, and compare each row with the natural flags-off baseline and the legacy baseline:

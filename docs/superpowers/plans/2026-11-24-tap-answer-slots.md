@@ -72,8 +72,8 @@ Inputs the spec implies that no task would test unprompted, most likely first:
 
 - [ ] **Step 1: Write the failing test:** `test_every_table_option_id_is_allowed_by_the_option_check` imports `_SLOTS` and the migration module and asserts the migration's id list is a superset of every table id plus `yes`, `no`, `unsure`, and that its slot list holds the three types plus `yes_no_unsure`. Add `test_downgrade_deletes_rows_that_the_old_checks_would_reject`.
 - [ ] **Step 2:** Run it; expect FAIL (no module).
-- [ ] **Step 3:** Write the migration: drop and re-add both checks with the wider lists (build the lists from literal tuples in the file, not by importing app code); `downgrade` deletes `slot_asked`/`answer_tapped` rows with a new slot or option id, then restores the 0007 checks. Docstring states: expand-only, deploy with the backend, needs lookup's `0006` in the chain.
-- [ ] **Step 4:** Rehearse on the local database (port 5433, scratch alembic copy that includes lookup's `0006`): upgrade to `0008`, insert one row per new slot type through `record_slot_event`, downgrade, upgrade again; expect no error. Run `pytest -q`; expect green.
+- [ ] **Step 3:** Write the migration: drop and re-add both checks with the wider lists (build the lists from literal tuples in the file, not by importing app code); `downgrade` deletes `slot_asked`/`answer_tapped` rows with a new slot or option id, then restores the 0007 checks. Docstring states: expand-only, deploy with the backend, revises `0007`.
+- [ ] **Step 4:** Rehearse on the local database (port 5433, `DATABASE_URL` as in `migrations/postgres/README.md`): upgrade to `0008`, insert one row per new slot type through `record_slot_event`, downgrade, upgrade again; expect no error. Run `pytest -q`; expect green.
 - [ ] **Step 5:** Commit: `feat: widen the slot event checks for the pain, duration and onset taps`.
 
 ### Task 3: Fallback classifier and its corpus
