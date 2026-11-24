@@ -30,7 +30,7 @@ async def post_geocode(body: GeocodeRequest, request: Request) -> GeocodeResult 
         bucket="lookup",
     )
     if retry_after is not None:
-        await run_in_threadpool(lookup_events.record, ip, "busy")
+        # Not recorded: a flood past the limit must not turn into a flood of database writes.
         return busy_response(retry_after)
 
     try:

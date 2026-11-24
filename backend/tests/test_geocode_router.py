@@ -63,7 +63,7 @@ def test_punctuation_only_text_gives_422_and_records_nothing(deps) -> None:
     record.assert_not_called()
 
 
-def test_over_limit_gives_429_busy_with_retry_after_and_no_service_call(deps) -> None:
+def test_over_limit_gives_429_busy_with_retry_after_no_service_call_and_no_event(deps) -> None:
     svc, limit, record = deps
     limit.return_value = 37
     res = post()
@@ -71,8 +71,8 @@ def test_over_limit_gives_429_busy_with_retry_after_and_no_service_call(deps) ->
     assert res.json() == {"code": "busy", "retry_after": 37}
     assert res.headers["Retry-After"] == "37"
     svc.assert_not_called()
-    record.assert_called_once()
-    assert record.call_args.args[1] == "busy"
+    # A blocked request must not cost a database write, or a flood past the limit loads Postgres.
+    record.assert_not_called()
 
 
 def test_rate_limit_is_checked_by_ip_only_in_the_lookup_bucket(deps) -> None:

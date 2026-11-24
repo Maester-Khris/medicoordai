@@ -14,7 +14,7 @@ from config import lookup_caller_salt
 
 logger = logging.getLogger(__name__)
 
-Outcome = Literal["resolved", "cache_hit", "not_found", "busy", "daily_cap"]
+Outcome = Literal["resolved", "cache_hit", "not_found", "daily_cap"]
 
 
 def caller_hash(ip: str, day: str, salt: str) -> str:
