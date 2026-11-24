@@ -73,7 +73,7 @@ Hand-labelled corpus: the question texts in the two spike files (`step2-detail`,
 
 ### 3. How the model path and the fallback combine
 In order, on a non-triage turn with `SLOT_BUTTONS_ENABLED`:
-1. A usable `ask_slot` call (slot in the table, question text valid: the message when it holds exactly one question, else the tool's `question`) wins. The model's slot is used as chosen.
+1. A usable `ask_slot` call (slot in the table, question text valid: the message when it holds exactly one question, else the tool's `question`) wins. The model's slot is used as chosen. The question text must pass the same single-clause guard as the rule (`is_single_clause_question`: one `?`, 200 characters or fewer, no ` and ` or ` or ` outside the band list), so the model chooses the slot but the code vets the text. Added after the live run, where a compound question from the model's own call got buttons.
 2. Otherwise, if the message text passes the classifier, its slot is used (source `rule`).
 3. Otherwise a typed question, as today.
 When both exist and disagree, the model wins (user decision) and `slot_disagreement` is logged. If disagreements exceed 1 in 20 in the acceptance run, the next step is "agree or drop" (button only when both agree), not shipped now.

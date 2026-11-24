@@ -1,7 +1,7 @@
 import pytest
 
 from models import TappedAnswer
-from services.slots import ACTIVE_SLOT_TYPES, build_question, has_single_question, is_valid_tap
+from services.slots import ACTIVE_SLOT_TYPES, build_question, has_single_question, is_single_clause_question, is_valid_tap
 
 # slot -> (id, label, canned text) in display order: the table of the tap-answer spec, section 1
 EXPECTED = {
@@ -67,3 +67,18 @@ def test_the_retired_slot_never_validates() -> None:
 )
 def test_has_single_question_means_exactly_one_question_mark(text: str, expected: bool) -> None:
     assert has_single_question(text) is expected
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("How long has it been bleeding?", True),
+    ("I'm so sorry, that sounds scary and painful. How long has it been bleeding?", True),   # only the question sentence counts
+    ("How bad is the pain right now: mild, moderate, or severe?", True),                      # the band list may contain "or"
+    ("How long has she had the fever and been pulling at her ear?", False),                    # compound
+    ("Is it mild or does it come and go?", False),                                             # "or" outside the band list
+    ("Fever? Cough?", False),                                                                  # two questions
+    ("I see.", False),
+    ("", False),
+    ("How long has it been bleeding" + " really" * 40 + "?", False),                           # over 200 characters
+])
+def test_is_single_clause_question_vets_the_question_text(text: str, expected: bool) -> None:
+    assert is_single_clause_question(text) is expected

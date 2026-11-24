@@ -96,6 +96,11 @@ def _question_sentence(text: str) -> str | None:
     return None if (" and " in cleaned or " or " in cleaned) else q
 
 
+def is_single_clause_question(text: str) -> bool:
+    """Shared vetting of a question's text for both the model path and the rule, so the guard lives in one place."""
+    return _question_sentence(text) is not None
+
+
 def classify_question(text: str) -> str | None:
     """Deterministic fallback mapping a follow-up question to a tap slot when the model omits ask_slot.
     Precision beats recall because a mismatched button misleads the patient while a missed one leaves free text open."""

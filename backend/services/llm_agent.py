@@ -19,7 +19,7 @@ from graph.factory import get_graph_provider
 from llm.base import BaseLLMClient, LLMMessage, LLMResponse
 from llm.spend import SpendStore, conversation_cap_reached
 from llm.tools import ALL_TOOLS, ASK_SLOT, TRIAGE_RESPONSE
-from services.slots import build_question, classify_question, has_single_question, tool_question
+from services.slots import build_question, classify_question, has_single_question, is_single_clause_question, tool_question
 
 VALID_SEVERITIES = frozenset(TRIAGE_RESPONSE.parameters["severity"]["enum"])  # routine | moderate | urgent | emergent
 from metrics import LLM_CAP_REACHED
@@ -238,8 +238,9 @@ def _slot_turn(text: str | None, tool_calls: list[dict]) -> tuple[str | None, di
 
     The model's output is untrusted: the slot must be in the closed table and the arguments must parse. The
     question text is the message when it holds exactly one question, else the question inside the tool call
-    (some providers send either text or the call, not both). The rule fallback exists so providers that do
-    not call the tool still get buttons; a false button is worse than a missed one.
+    (some providers send either text or the call, not both). The model's question text is vetted by the same
+    guard as the rule's. The rule fallback exists so providers that do not call the tool still get buttons;
+    a false button is worse than a missed one.
     """
     for call in tool_calls:
         if call.get("name") != ASK_SLOT.name:
@@ -251,7 +252,7 @@ def _slot_turn(text: str | None, tool_calls: list[dict]) -> tuple[str | None, di
             break
         shown = text if text and has_single_question(text) else tool_question(args.get("question"))
         question = build_question(slot_type if isinstance(slot_type, str) else "")
-        if shown is not None and question is not None:
+        if shown is not None and question is not None and is_single_clause_question(shown):
             rule_slot = classify_question(shown)
             if rule_slot is not None and rule_slot != question.slot_type:
                 logger.info("slot_disagreement", extra={"model_slot": question.slot_type, "rule_slot": rule_slot})

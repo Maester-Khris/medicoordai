@@ -258,3 +258,29 @@ def test_ask_slot_offers_exactly_the_three_tap_slots_and_describes_them() -> Non
     for word in ("pain", "how long", "start"):
         assert word in ASK_SLOT.description.lower()
     assert "yes, no" not in ASK_SLOT.description.lower()
+
+
+# ── The compound-question guard also vets the model's own question (tap-answer spec, section 3) ──────────
+
+COMPOUND = "How long has she been having the fever and pulling at her ear?"
+
+
+def test_a_compound_question_in_the_message_gets_no_buttons_even_with_a_model_call() -> None:
+    result = _run(_Scripted(_reply(COMPOUND, _call("ask_slot", slot_type="duration"))))
+    assert result["question"] is None and result["response"] == COMPOUND
+
+
+def test_a_compound_question_inside_the_tool_call_gets_no_buttons() -> None:
+    result = _run(_Scripted(_reply(None, _call("ask_slot", slot_type="duration", question=COMPOUND))))
+    assert result["question"] is None and result["response"] == "Could you tell me more about your symptoms?"
+
+
+def test_the_band_list_is_allowed_on_the_model_path() -> None:
+    text = "How bad is the pain right now: mild, moderate, or severe?"
+    result = _run(_Scripted(_reply(text, _call("ask_slot", slot_type="pain_band"))))
+    assert result["question"] == build_question("pain_band").model_dump()
+
+
+def test_the_model_still_chooses_the_slot_when_the_question_is_clean() -> None:
+    result = _run(_Scripted(_reply("How long ago did the ankle injury happen?", _call("ask_slot", slot_type="duration"))))
+    assert result["question"] == build_question("duration").model_dump()
