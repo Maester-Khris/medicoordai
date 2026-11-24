@@ -237,6 +237,31 @@ Settings: `FOLLOWUP_STYLE` (`legacy` default, or `natural`: one question per tur
 Guest events written by the server only, closed ids, never message text: `slot_asked`
 (`slot_type`) and `answer_tapped` (`slot_type`, `option_id`). They cannot be posted to `/events`.
 
+### POST `/chat/message`: situation summary
+
+Inert until `SITUATION_SUMMARY_ENABLED=true` (default off). With the flag off the response is
+unchanged except `summary: null`.
+
+- Response `summary`: always present. `null` unless this is the final triage turn and a summary is
+  shown. Otherwise `{"kind": "verified" | "fallback", "severity": "...", "evidence": [...], "closing": "..."}`.
+  Each `evidence` item is `{"quote", "source", "source_url", "source_note", "claim", "element_id"}`, in
+  the order the patient reads it: their own words, the source, then the claim.
+- `verified`: a second model call proposed quotes and CTAS element ids, and code verified every one:
+  the quote is in one of the patient's messages (the text returned is the patient's own), the id is in
+  the closed set of 756 CTAS elements (a complaint is its `nacrs_code`, an indicator is
+  `<nacrs_code>.<n>`) and was offered for this conversation, and the severity is the classifier's and
+  not below the red-flag floor. The model's own text is never returned.
+- `fallback`: a check failed. No evidence, only the fixed closing line.
+- `null`: flag off, a capped or low-room conversation, no matching complaint, a timeout or provider
+  error, or nothing worth citing. The reply, severity and facility are never changed by the summary.
+- `source_url` is a verified page of the public CTAS Participant Manual (`#page=<PDF page>`), or `null`
+  with the citation text in `source`. A COT 2012 element has no link and a `source_note` saying so. The
+  summary is not stored on the message, so a reload shows none.
+- The wording is fixed and never says what the patient has: "So we looked at the warning signs for: ...".
+  For `emergent` the closing line carries the 911 line and nothing mentions 211.
+
+Settings: `SITUATION_SUMMARY_ENABLED` and `SUMMARY_TIMEOUT_SECONDS`.
+
 ### POST `/chat/message` when the server is busy
 
 Past `MAX_TURNS_IN_FLIGHT` turns in flight in a process, a turn is refused at once with
@@ -302,6 +327,8 @@ one `env_setting_invalid` warning.
 | `LOOKUP_ENABLED` | on | `POST /geocode` and the landing page lookup box; set to false (or 0, no, off) to turn them off |
 | `TRUSTED_IP_HEADER` | x-forwarded-for | The one header the rate limiter reads the caller's address from (the right-most `X-Forwarded-For` hop); set `x-real-ip` only if the proxy overwrites it. A client can type any other header |
 | `LOOKUP_DAILY_CAP` | 1000 (1 or more) | Geoapify credits the lookup may spend per UTC day |
+| `SITUATION_SUMMARY_ENABLED` | off | The cited situation summary on the final triage turn (one extra model call); `true` or `1` turns it on |
+| `SUMMARY_TIMEOUT_SECONDS` | 4 (above 0) | How long the summary call may take; a slower call is dropped and the chat is unchanged |
 | `LOOKUP_MIN_CONFIDENCE_PERCENT` | 70 (1 to 100) | Lowest Geoapify match confidence a lookup result may have; below it the answer is `not_found` |
 | `LOOKUP_BBOX` | `-80.2,43.4,-78.8,44.1` | Lookup area, lng/lat min then max |
 | `LOOKUP_CALLER_SALT` | none | Salt for the daily caller hash in `lookup_events`; unset skips recording |
