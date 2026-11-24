@@ -9,7 +9,11 @@ import type {
   ConversationsCache,
   TriageResult,
   TravelModeKey,
+  AnswerQuestion,
+  AnswerOption,
+  TappedAnswer,
 } from '@shared/types'
+import { AnswerButtons } from '../chat/AnswerButtons'
 import { MapPanel } from '../map'
 import { MobileTopBar } from './MobileTopBar'
 import { DrawerMenu } from './DrawerMenu'
@@ -35,7 +39,8 @@ interface MobileLayoutProps {
   sendMessage: (
     sessionId: string,
     content: string,
-    coords?: { lat: number; lng: number } | null
+    coords?: { lat: number; lng: number } | null,
+    answer?: TappedAnswer
   ) => Promise<SendResult>
   createSession: (firstMessage: string) => Promise<Session | null>
   loadOlderMessages: (sessionId: string, beforeId: string) => Promise<Message[]>
@@ -74,6 +79,9 @@ export function MobileLayout({
   const [messages, setMessages] = useState<Message[]>([])
   const [omniValue, setOmniValue] = useState('')
   const [progressStage, setProgressStage] = useState<ProgressStage>('idle')
+  const [pendingQuestion, setPendingQuestion] = useState<{ question: AnswerQuestion; messageId: string; label: string } | null>(null)
+  const [chosenId, setChosenId] = useState<string | null>(null)
+  const [answerKey, setAnswerKey] = useState(0)
 
   // Nav
   const [sheetState, setSheetState] = useState<SheetState>('peek')
@@ -105,6 +113,8 @@ export function MobileLayout({
     setMessages([])
     setOmniValue('')
     setProgressStage('idle')
+    setPendingQuestion(null)
+    setChosenId(null)
   }, [triageReset])
 
   const handleApplyTriage = useCallback(async (
@@ -115,10 +125,16 @@ export function MobileLayout({
     await applyTriageResult(result, coords, sessionId)
   }, [applyTriageResult])
 
-  const handleSend = useCallback(async (starter?: string) => {
+  const handleSend = useCallback(async (starter?: string, answer?: TappedAnswer) => {
     const text = (starter ?? omniValue).trim()
     if (!text || !user || busyUntil !== null) return
-    setOmniValue('')
+    if (answer) {
+      setChosenId(answer.option_id)
+    } else {
+      setPendingQuestion(null)
+      setChosenId(null)
+      setOmniValue('')
+    }
     setSheetState('full')
 
     let coords = geo.coords
@@ -132,7 +148,7 @@ export function MobileLayout({
     if (!sid) {
       const session = await createSession(text)
       if (!session) {
-        setOmniValue(text)
+        if (!answer) setOmniValue(text)
         setMessages(prev => [...prev, failureMessage('', user.id)])
         return
       }
@@ -151,14 +167,18 @@ export function MobileLayout({
     setMessages(prev => [...prev, optimisticMsg])
     setProgressStage('typing')
 
-    const response = await sendMessage(sid, text, coords)
+    const response = answer
+      ? await sendMessage(sid, text, coords, answer)
+      : await sendMessage(sid, text, coords)
     if (response === 'busy' || response === 'failed') {
       // Keep the text for a retry; the busy banner already explains a busy answer.
       setMessages(prev => {
         const kept = prev.filter(m => m.id !== optimisticMsg.id)
         return response === 'failed' ? [...kept, failureMessage(sid, user.id)] : kept
       })
-      setOmniValue(text)
+      if (!answer) setOmniValue(text)
+      setChosenId(null)
+      setAnswerKey(k => k + 1)
       setProgressStage('idle')
     } else {
       const cleaned = {
@@ -170,12 +190,19 @@ export function MobileLayout({
         optimisticMsg,
         cleaned,
       ])
+      setChosenId(null)
       if (response.triage) {
+        setPendingQuestion(null)
         setProgressStage('analyzing')
         await handleApplyTriage(response.triage, coords, sid)
         setProgressStage('complete')
         setTimeout(() => setProgressStage('idle'), 800)
       } else {
+        setPendingQuestion(
+          response.question
+            ? { question: response.question, messageId: cleaned.id, label: cleaned.content }
+            : null,
+        )
         setProgressStage('idle')
       }
     }
@@ -194,6 +221,21 @@ export function MobileLayout({
   const feedback = isGuest && activeSessionId && lastAssistant
     ? { sessionId: activeSessionId, messageId: lastAssistant.id }
     : null
+  const answerNode = pendingQuestion ? (
+    <AnswerButtons
+      key={answerKey}
+      question={pendingQuestion.question}
+      label={pendingQuestion.label}
+      disabled={isBusy || progressStage !== 'idle'}
+      chosenId={chosenId}
+      onTap={(option: AnswerOption) => {
+        void handleSend(option.text, {
+          slot_type: pendingQuestion.question.slot_type,
+          option_id: option.id,
+        })
+      }}
+    />
+  ) : null
 
   return (
     // Full-viewport shell — map underneath everything
@@ -239,6 +281,7 @@ export function MobileLayout({
         heights={heights}
         bottomOffset={geometry.bottomOffset}
         messages={messages}
+        answers={pendingQuestion ? { messageId: pendingQuestion.messageId, node: answerNode } : null}
         resultSlot={triage.active ? (
           <FacilityCardPanel
             feedback={feedback}

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import type { Facility, Message, Session, ConversationsCache, GeocodeResult } from '@shared/types'
+import type { Facility, Message, Session, ConversationsCache, GeocodeResult, TappedAnswer } from '@shared/types'
 import type { SendResult } from '../hooks/useConversations'
 import { MapPanel } from '../components/map'
 import { ChatPanel } from './subcomponent/ChatPanel'
@@ -21,7 +21,7 @@ interface HomeProps {
   facilities: Facility[]
   facilitiesLoading: boolean
   conversationsCache: ConversationsCache | null
-  sendMessage: (sessionId: string, content: string, coords?: { lat: number; lng: number } | null) => Promise<SendResult>
+  sendMessage: (sessionId: string, content: string, coords?: { lat: number; lng: number } | null, answer?: TappedAnswer) => Promise<SendResult>
   createSession: (firstMessage: string) => Promise<Session | null>
   loadOlderMessages: (sessionId: string, beforeId: string) => Promise<Message[]>
   busyUntil: number | null

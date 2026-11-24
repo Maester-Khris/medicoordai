@@ -4,7 +4,8 @@ import { EmergencyCall } from "../../components/EmergencyCall"
 import { FeedbackControl } from "../../components/triage/FeedbackControl"
 import { useAuth } from "../../auth/useAuth"
 import { useState, useRef, useEffect, useCallback } from "react"
-import type { Message, Session, ConversationsCache, TriageResult, TriageUIState, TravelModeKey } from "@shared/types"
+import type { Message, Session, ConversationsCache, TriageResult, TriageUIState, TravelModeKey, AnswerQuestion, AnswerOption, TappedAnswer } from "@shared/types"
+import { AnswerButtons } from "../../components/chat/AnswerButtons"
 import { TriageCard } from "../../components/triage/TriageCard"
 import { ToolCallProgress } from "../../components/triage/ToolCallProgress"
 import type { GeolocationPermission } from "../../hooks/useGeolocation"
@@ -34,7 +35,7 @@ type ProgressStage = "idle" | "typing" | "analyzing" | "locating" | "complete"
 interface ChatPanelProps {
   user: AuthUser | null
   cache: ConversationsCache | null
-  sendMessage: (sessionId: string, content: string, coords?: { lat: number; lng: number } | null) => Promise<SendResult>
+  sendMessage: (sessionId: string, content: string, coords?: { lat: number; lng: number } | null, answer?: TappedAnswer) => Promise<SendResult>
   createSession: (firstMessage: string) => Promise<Session | null>
   loadOlderMessages: (sessionId: string, beforeId: string) => Promise<Message[]>
   geo: GeoProps
@@ -91,6 +92,9 @@ export function ChatPanel({
   const [pastConversationsOpen, setPastConversationsOpen] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [progressStage, setProgressStage] = useState<ProgressStage>("idle")
+  const [pendingQuestion, setPendingQuestion] = useState<{ question: AnswerQuestion; messageId: string; label: string } | null>(null)
+  const [chosenId, setChosenId] = useState<string | null>(null)
+  const [answerKey, setAnswerKey] = useState(0)
   const starters = config.starter_prompts.length > 0 ? config.starter_prompts : FALLBACK_STARTERS
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
@@ -114,6 +118,8 @@ export function ChatPanel({
     setLocalMessages([])
     setContent("")
     setPastConversationsOpen(false)
+    setPendingQuestion(null)
+    setChosenId(null)
     onNewConversation()
   }
 
@@ -121,12 +127,20 @@ export function ChatPanel({
     setActiveSessionId(session.id)
     setLocalMessages(cache?.messages[session.id] ?? [])
     setPastConversationsOpen(false)
+    setPendingQuestion(null)
+    setChosenId(null)
   }
 
-  const handleSend = async (starter?: string) => {
+  const handleSend = async (starter?: string, answer?: TappedAnswer) => {
     const text = (starter ?? content).trim()
     if (!text || !user || isBusy) return
-    setContent("")
+    if (answer) {
+      setChosenId(answer.option_id)
+    } else {
+      setPendingQuestion(null)
+      setChosenId(null)
+      setContent("")
+    }
 
     let coords = geo.coords
     if (!coords) {
@@ -145,7 +159,7 @@ export function ChatPanel({
     if (!sid) {
       const session = await createSession(text)
       if (!session) {
-        setContent(text)
+        if (!answer) setContent(text)
         setLocalMessages(prev => [...prev, failureMessage(activeSessionId ?? "", user.id)])
         return
       }
@@ -164,7 +178,9 @@ export function ChatPanel({
     setLocalMessages(prev => [...prev, optimisticUserMsg])
 
     setProgressStage("typing")
-    const response = await sendMessage(sid, text, coords)
+    const response = answer
+      ? await sendMessage(sid, text, coords, answer)
+      : await sendMessage(sid, text, coords)
 
     if (response === "busy" || response === "failed") {
       // Keep the text for a retry; show the failure (the busy banner already explains a busy answer).
@@ -172,7 +188,9 @@ export function ChatPanel({
         const kept = prev.filter(m => m.id !== optimisticUserMsg.id)
         return response === "failed" ? [...kept, failureMessage(sid, user.id)] : kept
       })
-      setContent(text)
+      if (!answer) setContent(text)
+      setChosenId(null)
+      setAnswerKey(k => k + 1)
       setProgressStage("idle")
     } else {
       const cleanedAssistant = {
@@ -184,12 +202,19 @@ export function ChatPanel({
         optimisticUserMsg,
         cleanedAssistant,
       ])
+      setChosenId(null)
       if (response.triage) {
+        setPendingQuestion(null)
         setProgressStage("analyzing")
         await onTriageResult(response.triage, coords, sid)
         setProgressStage("complete")
         setTimeout(() => setProgressStage("idle"), 800)
       } else {
+        setPendingQuestion(
+          response.question
+            ? { question: response.question, messageId: cleanedAssistant.id, label: cleanedAssistant.content }
+            : null,
+        )
         setProgressStage("idle")
       }
     }
@@ -404,6 +429,23 @@ export function ChatPanel({
                       {msg.content}
                     </div>
                   </div>
+                  {pendingQuestion?.messageId === msg.id && (
+                    <div className="mt-1 max-w-[80%]">
+                      <AnswerButtons
+                        key={answerKey}
+                        question={pendingQuestion.question}
+                        label={pendingQuestion.label}
+                        disabled={isBusy || progressStage !== "idle"}
+                        chosenId={chosenId}
+                        onTap={(option: AnswerOption) => {
+                          void handleSend(option.text, {
+                            slot_type: pendingQuestion.question.slot_type,
+                            option_id: option.id,
+                          })
+                        }}
+                      />
+                    </div>
+                  )}
                   {isLastAssistant && showTriageCard && (
                     <div className="mt-1 max-w-[80%]">
                       <TriageCard

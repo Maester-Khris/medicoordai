@@ -1,5 +1,5 @@
 // webapp/src/components/mobile/BottomSheet.tsx
-import { useEffect, useRef, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, type ReactNode } from 'react'
 import { motion, type PanInfo } from 'motion/react'
 import type { Message } from '@shared/types'
 import { OmniInputBox } from './OmniInputBox'
@@ -17,6 +17,7 @@ interface BottomSheetProps {
   heights: Record<SheetState, number>
   bottomOffset: number
   messages: Message[]
+  answers?: { messageId: string; node: ReactNode } | null
   resultSlot: ReactNode
   /** Facilities tab content; shown instead of the thread while the sheet is in half. */
   listSlot: ReactNode
@@ -64,7 +65,7 @@ const STATUS_TEXT = {
 
 export function BottomSheet({
   state, onStateChange, heights, bottomOffset,
-  messages, resultSlot, listSlot, showEmergencyStrip, hasConversation, onNewConversation,
+  messages, answers, resultSlot, listSlot, showEmergencyStrip, hasConversation, onNewConversation,
   omniValue, onOmniChange, onSend, inputDisabled, onChipSelect,
   progressStage, locationNotice, busyText, starterPrompts,
 }: BottomSheetProps) {
@@ -80,7 +81,7 @@ export function BottomSheet({
     const reply = resultSlot ? el.querySelector<HTMLElement>('[data-last-assistant]') : null
     if (reply) el.scrollTop = Math.max(0, reply.offsetTop - el.offsetTop - 8)
     else el.scrollTop = el.scrollHeight
-  }, [messages.length, resultSlot, state, height])
+  }, [messages.length, resultSlot, state, height, answers?.messageId])
 
   const lastAssistantId = [...messages].reverse().find(m => m.role === 'assistant')?.id
 
@@ -156,7 +157,14 @@ export function BottomSheet({
         {!showEmergencyStrip && <EmergencyCall variant="link" />}
         {state === 'half' ? listSlot : (
           <>
-            {messages.map(msg => <MessageBubble key={msg.id} msg={msg} isLastAssistant={msg.id === lastAssistantId} />)}
+            {messages.map(msg => (
+              <Fragment key={msg.id}>
+                <MessageBubble msg={msg} isLastAssistant={msg.id === lastAssistantId} />
+                {answers?.messageId === msg.id && (
+                  <div className="max-w-[85%]">{answers.node}</div>
+                )}
+              </Fragment>
+            ))}
             {resultSlot}
             {messages.length === 0 && (
               <SuggestionChips chips={starterPrompts} onSelect={onChipSelect} disabled={inputDisabled} />

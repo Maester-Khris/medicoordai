@@ -60,3 +60,29 @@ describe("createSession failures", () => {
     expect(result).toBeNull()
   })
 })
+
+describe("sendMessage answer", () => {
+  const ok = { ok: true, status: 200, json: async () => ({ user_message: {}, assistant_message: {}, triage: null, question: null }) }
+  const sentBody = (): Record<string, unknown> => JSON.parse((apiFetch.mock.calls[0][1] as { body: string }).body)
+
+  it("sends the tapped answer with the message", async () => {
+    apiFetch.mockResolvedValue(ok)
+    await act(async () => { await api.sendMessage("s", "Yesterday.", null, { slot_type: "onset", option_id: "yesterday" }) })
+    expect(sentBody()).toMatchObject({ session_id: "s", content: "Yesterday.", answer: { slot_type: "onset", option_id: "yesterday" } })
+  })
+
+  it("sends no answer key for a typed message", async () => {
+    apiFetch.mockResolvedValue(ok)
+    await act(async () => { await api.sendMessage("s", "hi", { lat: 1, lng: 2 }) })
+    expect(Object.keys(sentBody())).not.toContain("answer")
+    expect(sentBody()).toMatchObject({ lat: 1, lng: 2 })
+  })
+
+  it("keeps the answer when a busy answer makes it retry", async () => {
+    apiFetch.mockResolvedValueOnce({ ok: false, status: 429, json: async () => ({ retry_after: 0 }) }).mockResolvedValue(ok)
+    await act(async () => { await api.sendMessage("s", "Yesterday.", null, { slot_type: "onset", option_id: "yesterday" }) })
+    const bodies = apiFetch.mock.calls.map(c => JSON.parse((c[1] as { body: string }).body))
+    expect(bodies.length).toBeGreaterThanOrEqual(1)
+    expect(bodies.every(b => b.answer?.option_id === "yesterday")).toBe(true)
+  })
+})
