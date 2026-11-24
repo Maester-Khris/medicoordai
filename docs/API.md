@@ -156,7 +156,7 @@ Response 200:
 ### POST `/geocode`
 
 Turns an address typed on the landing page into a point. Public: no guest id and no sign-in.
-Off (404 `disabled`) unless `LOOKUP_ENABLED` is true; `/config` reports it as `lookup_enabled`.
+On unless `LOOKUP_ENABLED` is set to false (then 404 `disabled`); `/config` reports it as `lookup_enabled`.
 Results are cached 30 days (a miss for an unknown address, 1 hour). Only cache misses cost a
 Geoapify credit, up to `LOOKUP_DAILY_CAP` per UTC day; cached answers still resolve past the cap.
 The query text is never logged or stored.
@@ -294,7 +294,7 @@ one `env_setting_invalid` warning.
 | `DEMO_DB_POOL_TIMEOUT_SECONDS` | 5 (1 to 60) | How long a request waits for a free connection |
 | `RATE_LIMIT_CHAT_GUEST`, `RATE_LIMIT_CHAT_IP` | 10, 30 | Chat messages per guest and per IP per 10 minutes |
 | `RATE_LIMIT_ROUTES_GUEST`, `RATE_LIMIT_ROUTES_IP` | 60, 180 | Route requests per guest and per IP per 10 minutes |
-| `LOOKUP_ENABLED` | off | Turns on `POST /geocode` and the landing page lookup box |
+| `LOOKUP_ENABLED` | on | `POST /geocode` and the landing page lookup box; set to false (or 0, no, off) to turn them off |
 | `LOOKUP_DAILY_CAP` | 1000 (1 or more) | Geoapify credits the lookup may spend per UTC day |
 | `LOOKUP_BBOX` | `-80.2,43.4,-78.8,44.1` | Lookup area, lng/lat min then max |
 | `LOOKUP_CALLER_SALT` | none | Salt for the daily caller hash in `lookup_events`; unset skips recording |

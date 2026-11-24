@@ -181,7 +181,8 @@ _DEFAULT_LOOKUP_BBOX: tuple[float, float, float, float] = (-80.2, 43.4, -78.8, 4
 
 
 def lookup_enabled() -> bool:
-    return os.environ.get("LOOKUP_ENABLED", "").strip().lower() in ("1", "true")
+    """On unless LOOKUP_ENABLED is set to an explicit off value (the route is public, capped and rate limited)."""
+    return os.environ.get("LOOKUP_ENABLED", "").strip().lower() not in ("0", "false", "no", "off")
 
 
 def lookup_daily_cap() -> int:

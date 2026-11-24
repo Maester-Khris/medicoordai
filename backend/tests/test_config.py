@@ -123,9 +123,14 @@ def test_slot_buttons_are_off_unless_switched_on(monkeypatch: pytest.MonkeyPatch
     assert config.slot_buttons_enabled() is True
 
 
-def test_lookup_enabled_defaults_off_and_reads_env(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_lookup_enabled_defaults_on_and_only_an_explicit_off_turns_it_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("LOOKUP_ENABLED", raising=False)
-    assert config.lookup_enabled() is False
+    assert config.lookup_enabled() is True
+    monkeypatch.setenv("LOOKUP_ENABLED", "")
+    assert config.lookup_enabled() is True
+    for off in ("false", "FALSE", "0", "no", "off"):
+        monkeypatch.setenv("LOOKUP_ENABLED", off)
+        assert config.lookup_enabled() is False
     monkeypatch.setenv("LOOKUP_ENABLED", "true")
     assert config.lookup_enabled() is True
 
