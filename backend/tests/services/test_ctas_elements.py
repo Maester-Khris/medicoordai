@@ -57,6 +57,33 @@ def test_no_match_gives_no_candidates() -> None:
     assert candidates_for(["hello there"]) == []
 
 
+def test_a_crash_does_not_offer_rash() -> None:
+    assert candidates_for(["She's out cold after a car crash."]) == []
+
+
+def test_a_real_rash_still_offers_rash() -> None:
+    assert candidates_for(["I have a skin rash on my arm"])[0].id == "708"
+
+
+def test_police_does_not_offer_lice() -> None:
+    assert candidates_for(["the police came"]) == []
+
+
+def test_a_punctuated_complaint_still_matches() -> None:
+    assert candidates_for(["cardiac chest pain"])[0].id == "003"
+
+
+def test_plural_wording_still_offers_the_complaint() -> None:
+    for text, code in [("I've had headaches for three days", "404"), ("my kid has seizures", "405")]:
+        assert candidates_for([text])[0].id == code, text
+
+
+def test_a_false_substring_hit_does_not_hide_a_real_complaint() -> None:
+    # plain "chest pain" is no alias of any complaint (known matcher gap); "cardiac chest pain" is
+    found = candidates_for(["car crash and now cardiac chest pain"])
+    assert found and found[0].id == "003"
+
+
 def test_every_page_entry_is_a_real_element_with_a_sane_page() -> None:
     import json
     from pathlib import Path

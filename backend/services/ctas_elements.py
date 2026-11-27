@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import functools
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from graph.static_provider import StaticLookupProvider
 
 _RESOURCES_DIR = Path(__file__).resolve().parent.parent / "triage" / "resources"
 _DATA_PATH = _RESOURCES_DIR / "symptom_triage_data.json"
@@ -80,22 +80,47 @@ def all_elements() -> dict[str, Element]:
     return elements
 
 
+def _normalise(text: str) -> str:
+    # Same normalisation as the static matcher, so names and texts compare like for like.
+    return re.sub(r"[^a-z0-9\s]", " ", text.lower()).strip()
+
+
 @functools.lru_cache(maxsize=1)
-def _get_provider() -> StaticLookupProvider:
-    return StaticLookupProvider()
+def _names_by_code() -> dict[str, tuple[str, ...]]:
+    raw = json.loads(_DATA_PATH.read_text(encoding="utf-8"))
+    return {
+        str(entry["nacrs_code"]): tuple(
+            _normalise(name) for name in [entry["name"], *entry.get("aliases", [])] if len(_normalise(name)) >= 4
+        )
+        for entry in raw
+    }
+
+
+def _longest_whole_word_hit(code: str, haystack: str) -> int:
+    """Length of the longest name of this complaint that the patient wrote as a whole word (a plural counts), else 0.
+
+    The shared static matcher is a raw substring test ("crash" matches "rash"); the summary cites only a
+    complaint the patient actually named, so it does its own whole-word matching instead of trusting it."""
+    lengths = [
+        len(name)
+        for name in _names_by_code()[code]
+        if re.search(rf"(?<![a-z0-9]){re.escape(name)}(?:e?s)?(?![a-z0-9])", haystack)
+    ]
+    return max(lengths, default=0)
 
 
 def candidates_for(user_texts: Sequence[str]) -> list[Element]:
-    matched = _get_provider().match_complaint(user_texts)
-    if matched is None:
+    haystack = " ".join(_normalise(text) for text in user_texts)
+    hits = {code: _longest_whole_word_hit(code, haystack) for code in _names_by_code()}
+    code = max(hits, key=lambda c: hits[c])  # longest name wins; ties keep the data file's order
+    if hits[code] == 0:
         return []
-    code = str(matched["nacrs_code"])
     elements = all_elements()
     result: list[Element] = [elements[code]]
-    for idx in range(1, len(matched.get("red_flags", [])) + 1):
-        if len(result) >= _CANDIDATE_CAP:
-            break
+    idx = 1
+    while len(result) < _CANDIDATE_CAP and f"{code}.{idx}" in elements:
         result.append(elements[f"{code}.{idx}"])
+        idx += 1
     return result
 
 
