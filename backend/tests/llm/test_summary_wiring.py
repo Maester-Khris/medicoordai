@@ -17,7 +17,7 @@ HISTORY = [
     {"role": "user", "content": "a bit, it gets worse when I walk"}, {"role": "assistant", "content": "Any other symptoms?"},
     {"role": "user", "content": "I feel faint"}, {"role": "assistant", "content": "Okay."},
 ]
-GOOD = {"evidence": [{"quote": "heart attack symptoms that started", "element_id": "003.1"}], "severity": "urgent"}
+GOOD = {"evidence": [{"quote": "heart attack symptoms that started", "element_id": "003"}], "severity": "urgent"}
 
 
 def _triage(severity: str = "urgent") -> LLMResponse:
@@ -79,7 +79,7 @@ def test_with_the_flag_on_a_triage_turn_carries_a_verified_summary(monkeypatch: 
     result = _run(client)
     assert result["summary"]["kind"] == "verified"
     assert result["summary"]["severity"] == "urgent"
-    assert result["summary"]["evidence"][0]["element_id"] == "003.1"
+    assert result["summary"]["evidence"][0]["element_id"] == "003"
     assert client.calls[2]["tools"] is None and client.calls[2]["force_tool"] is None
 
 

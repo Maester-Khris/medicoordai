@@ -5,12 +5,12 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../.."))
 
-from services.situation_summary import SummaryOutcome, build_prompt, build_summary
 from services.ctas_elements import candidates_for
+from services.situation_summary import SummaryOutcome, build_prompt, build_summary
 
 OPENER = "Please call 911 now."
 TEXTS = ["I have cardiac chest pain that started an hour ago", "it gets worse when I walk and I feel faint"]
-GOOD = {"evidence": [{"quote": "cardiac chest pain that started", "element_id": "003.1"}], "severity": "urgent"}
+GOOD = {"evidence": [{"quote": "cardiac chest pain that started", "element_id": "003"}], "severity": "urgent"}
 
 
 def _run(complete, texts=TEXTS, severity="urgent", floor_active=False, timeout=2.0) -> SummaryOutcome:
@@ -30,8 +30,28 @@ def test_a_valid_proposal_gives_a_verified_summary() -> None:
     out = _run(_returns(GOOD))
     assert out.summary is not None and out.summary.kind == "verified"
     assert out.summary.evidence[0].quote == "cardiac chest pain that started"
-    assert out.summary.evidence[0].element_id == "003.1"
+    assert out.summary.evidence[0].element_id == "003"
+    assert out.summary.evidence[0].source_url is None
     assert out.rejected_check is None and out.skipped is None
+
+
+def test_a_denied_symptom_gives_no_block_and_no_fallback() -> None:
+    texts = ["diarrhea since monday", "I haven't had any diarrhea."]
+    proposal = {"evidence": [{"quote": "I haven't had any diarrhea.", "element_id": "254"}], "severity": "urgent"}
+    out = _run(_returns(proposal), texts=texts)
+    assert out.summary is None and out.rejected_check is None and out.skipped is None
+
+
+def test_only_an_unsupported_indicator_gives_no_block_and_no_fallback() -> None:
+    # the quote shares no word with indicator 003.1 ("Shock")
+    out = _run(_returns({**GOOD, "evidence": [{"quote": "cardiac chest pain that started", "element_id": "003.1"}]}))
+    assert out.summary is None and out.rejected_check is None and out.skipped is None
+
+
+def test_the_prompt_tells_the_model_to_cite_only_what_the_patient_states() -> None:
+    prompt = build_prompt(TEXTS, "urgent", candidates_for(TEXTS))
+    assert "Cite an indicator only when the patient's own words state it; otherwise cite the complaint itself." in prompt
+    assert "Never cite a symptom the patient denies or mentions only as past history." in prompt
 
 
 def test_a_failed_check_gives_the_fallback_and_names_the_check() -> None:

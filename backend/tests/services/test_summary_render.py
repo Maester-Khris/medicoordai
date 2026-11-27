@@ -8,7 +8,11 @@ import pytest
 from models import Severity, SituationSummary
 from services.ctas_elements import all_elements, element_page
 from services.summary_checks import VerifiedPair
-from services.summary_render import render_fallback, render_verified, summary_wording_fingerprint
+from services.summary_render import (
+    render_fallback,
+    render_verified,
+    summary_wording_fingerprint,
+)
 
 OPENER = "Please call 911 now."
 SEVERITIES = ("routine", "moderate", "urgent", "emergent")
@@ -92,3 +96,19 @@ def test_the_wording_fingerprint_is_deterministic_and_covers_the_fixed_strings()
     assert first == summary_wording_fingerprint()
     for fixed in ("Based on what you shared, we assessed this as", "So we looked at the warning signs for:", COT_NOTE):
         assert fixed in first
+
+
+def test_a_leading_level_digit_is_not_shown_to_the_patient() -> None:
+    from services.ctas_elements import all_elements
+
+    element = next(e for e in all_elements().values() if e.complaint_id == "003" and (e.indicator or "").startswith("2 "))
+    source = render_verified([VerifiedPair(element_id=element.id, quote="feel faint and pale")], "urgent", OPENER).evidence[0].source
+    assert f"“{element.indicator[2:]}”" in source
+    assert "“2 " not in source
+
+
+def test_clean_indicator_leaves_other_labels_alone() -> None:
+    from services.summary_evidence import clean_indicator
+
+    assert clean_indicator("Shock") == "Shock"
+    assert clean_indicator("2 Hemodynamic compromise") == "Hemodynamic compromise"

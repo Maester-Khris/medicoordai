@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from models import Severity, SituationSummary, SummaryEvidence
 from services.ctas_elements import all_elements, element_page
 from services.summary_checks import VerifiedPair
+from services.summary_evidence import clean_indicator
 
 # Fixed wording on purpose: the claim only names the complaint category CTAS lists; it never says what the patient has.
 _CLAIM_PREFIX = "So we looked at the warning signs for:"
@@ -45,7 +46,7 @@ def render_verified(
         el = elements[pair.element_id]
         page = element_page(pair.element_id)
         base = page.label if page is not None else f"{el.source}, {el.source_pages}"
-        source = base if el.kind == "complaint" else f"{base}, “{el.indicator}”"
+        source = base if el.kind == "complaint" else f"{base}, “{clean_indicator(el.indicator or '')}”"
         source_url = page.url if page is not None else None
         source_note = _COT_NOTE if el.source.startswith(_COT_SOURCE_PREFIX) else None
         claim = f"{_CLAIM_PREFIX} {el.complaint_name}"

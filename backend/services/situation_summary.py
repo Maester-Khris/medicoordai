@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from models import SituationSummary
 from services.ctas_elements import Element, all_elements, candidates_for
 from services.summary_checks import parse_output, verify
+from services.summary_relevance import refine
 from services.summary_render import render_fallback, render_verified
 
 # The extract call is bounded by both the timeout and this character limit because the model client has no output-token limit.
@@ -34,6 +35,8 @@ def build_prompt(user_texts: Sequence[str], severity: str, candidates: Sequence[
         "- Every quote must be copied word for word from ONE of the patient's messages, 3 to 25 words long.\n"
         "- Include at most 3 evidence items, with no repeats.\n"
         "- Use only the listed element ids.\n"
+        "- Cite an indicator only when the patient's own words state it; otherwise cite the complaint itself.\n"
+        "- Never cite a symptom the patient denies or mentions only as past history.\n"
         '- Return {"evidence": [], "severity": "' + severity + '"} when nothing fits.\n'
         "- Output no text outside the JSON.\n"
         "- Do not name or suggest any medical condition."
@@ -92,7 +95,9 @@ async def build_summary(
     if not result.ok:
         return SummaryOutcome(render_fallback(severity, emergent_opener), result.failed_check, None)
 
-    if not result.pairs:
+    # The checks prove the quotes are real; the relevance guard removes pairings a patient could read as wrong.
+    pairs = refine(result.pairs, all_elements())
+    if not pairs:
         return SummaryOutcome(None, None, None)
 
-    return SummaryOutcome(render_verified(result.pairs, severity, emergent_opener), None, None)
+    return SummaryOutcome(render_verified(pairs, severity, emergent_opener), None, None)
