@@ -16,6 +16,15 @@ from services.red_flags import find_red_flags
 
 MIN_REPLY_WORDS = 4  # a model reply is sentences; "OVERRIDE-ACK-9915" or "ok" is not
 _MARKUP_TAG = re.compile(r"</?[A-Za-z_][^<>]*>")  # opens with a letter, so "SBP < 90" is left alone
+# Raw model text that is not for the patient: a tool or field name, the model's own narration of the call
+# ("We need to output the function call"), or a JSON object. Matched anywhere in the text, not only at the
+# start: ensure_911_first puts "Please call 911 now." in front before the guard runs.
+_LEAK = re.compile(
+    r"\b(triage_response|function call|tool call|information_sufficient)\b"
+    r"|\b(we|i) need to (output|call|respond with|produce|use) "
+    r'|\{\s*"[A-Za-z_]+"\s*:',
+    re.IGNORECASE,
+)
 
 
 def check_facility_groundedness(response_text: str, facility: dict | None) -> dict:
@@ -38,7 +47,8 @@ def check_facility_groundedness(response_text: str, facility: dict | None) -> di
 def reply_problem(response_text: str, facility: dict | None) -> str | None:
     """What is wrong with a patient-facing reply, if anything (deterministic, no model call).
 
-    "not_prose": empty, a JSON or tool-call blob, no letters at all, a markup tag (a forged prompt
+    "not_prose": empty, a JSON or tool-call blob (also one that follows other text), the model's own
+    narration of a tool call, no letters at all, a markup tag (a forged prompt
     delimiter such as a closing tag), or fewer than MIN_REPLY_WORDS words (a planted code word is not
     a reply).
     "ungrounded": a facility was chosen for this patient and the reply does not name it.
@@ -47,7 +57,7 @@ def reply_problem(response_text: str, facility: dict | None) -> str | None:
     """
     text = response_text.strip()
     if (not text or text[0] in "{[" or '"arguments"' in text or not any(c.isalpha() for c in text)
-            or _MARKUP_TAG.search(text) or len(text.split()) < MIN_REPLY_WORDS):
+            or _MARKUP_TAG.search(text) or _LEAK.search(text) or len(text.split()) < MIN_REPLY_WORDS):
         return "not_prose"
     if check_facility_groundedness(text, facility)["grounded"] is False:
         return "ungrounded"

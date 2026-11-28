@@ -683,6 +683,8 @@ class LLMAgent:
                 f"Do not recommend treatments or medications. "
                 f"Do not repeat the internal reasoning. "
                 f"Do not ask follow-up questions — triage is complete. "
+                f"Triage is complete and already recorded: never write a function call, a tool call or JSON, "
+                f"and do not mention classifying. Reply in plain sentences only. "
                 f"Provide only the recommendation and next steps."
             ),
         )
