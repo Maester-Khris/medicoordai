@@ -177,3 +177,5 @@ def test_the_second_call_is_told_triage_is_done_and_to_write_plain_text() -> Non
     assert second[-1].role == "system"
     text = second[-1].content.lower()
     assert "triage is complete" in text and "function call" in text and "json" in text and "plain" in text
+    assert "do not name or suggest any medical condition or injury type" in text
+    assert "even if the patient used the term" in text

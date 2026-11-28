@@ -682,6 +682,8 @@ class LLMAgent:
                 f"Mention the severity level and the facility name. "
                 f"Do not recommend treatments or medications. "
                 f"Do not repeat the internal reasoning. "
+                f"Do not name or suggest any medical condition or injury type, even if the patient used the term; "
+                f"describe only the urgency and next step. "
                 f"Do not ask follow-up questions — triage is complete. "
                 f"Triage is complete and already recorded: never write a function call, a tool call or JSON, "
                 f"and do not mention classifying. Reply in plain sentences only. "
