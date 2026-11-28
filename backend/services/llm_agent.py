@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 
 from config import (
@@ -178,13 +179,22 @@ def capped_reply(severity: str, facility: dict | None, capped: bool = True) -> s
     return " ".join(part for part in (f"Based on what you've told me, this looks {severity}.{urgency}", where, note) if part)
 
 
+# Neither number counts inside a longer number or a decimal ("3911 Finch", "1.911 km"). Letters may follow
+# 211: "211ontario.ca" is the real 211 web address, so it must not slip in ahead of 911.
+_NUMBER_911 = re.compile(r"(?<!\w)(?<!\d[.,])911(?!\w|[.,]\d)")
+_NUMBER_211 = re.compile(r"(?<!\d)(?<!\d[.,])211(?!\d|[.,]\d)")
+
+
 def ensure_911_first(text: str, severity: str) -> str:
-    """The rule for an emergent reply: it says 911, and 911 comes before any 211. A reply that
-    already follows the rule is returned as it is; otherwise the fixed opener goes in front.
-    Other severities are never touched."""
+    """The rule for an emergent reply: it says 911 as a whole number (an address such as
+    "3911 Finch" must not count as telling the patient to call 911), and 911 comes before
+    any 211. A reply that already follows the rule is returned as it is; otherwise the
+    fixed opener goes in front. Other severities are never touched."""
     if severity != "emergent":
         return text
-    if "911" in text and ("211" not in text or text.index("911") < text.index("211")):
+    m911 = _NUMBER_911.search(text)
+    m211 = _NUMBER_211.search(text)
+    if m911 and (not m211 or m911.start() < m211.start()):
         return text
     return f"{EMERGENT_OPENER} {text}"
 
