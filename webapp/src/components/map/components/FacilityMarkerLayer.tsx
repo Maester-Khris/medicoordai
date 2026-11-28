@@ -6,6 +6,7 @@ import type { Facility, FacilityCandidate } from '../../../../../shared/types'
 import { getFacilityIcon } from '../config/icons'
 import { UnifiedFacilityPopup } from './UnifiedFacilityPopup'
 import { useMapContext } from '../context/MapContext'
+import { closeUnlessHovered } from '../../../lib/hoverPopup'
 
 interface FacilityMarkerLayerProps {
   displayedFacilities: Facility[]
@@ -47,16 +48,21 @@ function OpenableMarker({ position, icon, eventHandlers, openOnMount, children }
 
 export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pinnedIdRef, distanceMap, openIds }: FacilityMarkerLayerProps) {
   const { activeTriage, recommendedId, isMobile } = useMapContext()
+  // Pending hover closes by marker id, so returning to a marker keeps its popup open.
+  const closing = useRef(new Map<string, () => void>())
 
   const facilityHandlers = (id: string) => ({
     mouseover(e: L.LeafletMouseEvent) {
+      closing.current.get(id)?.()
       if (!isMobile) {
         pinnedIdRef.current = null
         e.target.openPopup()
       }
     },
     mouseout(e: L.LeafletMouseEvent) {
-      if (!isMobile && pinnedIdRef.current !== id && !openIds?.has(id)) e.target.closePopup()
+      if (isMobile || openIds?.has(id)) return
+      closing.current.get(id)?.()
+      closing.current.set(id, closeUnlessHovered(e.target, () => pinnedIdRef.current === id))
     },
     click() {
       pinnedIdRef.current = id
@@ -81,6 +87,9 @@ export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pin
                 name={facility.name}
                 category={facility.category}
                 address={facility.address}
+                lat={facility.lat}
+                lng={facility.lng}
+                sessionId={activeTriage.sessionId}
                 distanceKm={facility.distanceKm}
               />
             </Popup>
@@ -109,6 +118,9 @@ export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pin
                 name={facility.name}
                 category={facility.category}
                 address={facility.address}
+                lat={facility.lat}
+                lng={facility.lng}
+                sessionId={activeTriage.sessionId}
                 phone={facility.phone}
                 weekday_hours={facility.weekday_hours}
                 wait_minutes={facility.wait_minutes}

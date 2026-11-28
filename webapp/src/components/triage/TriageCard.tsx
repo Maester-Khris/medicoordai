@@ -66,7 +66,7 @@ import { useConfig } from "../../hooks/useConfig"
 
 export function TriageCard({ triage, onModeChange, onSelectFacility }: TriageCardProps) {
   const config = useConfig()
-  const { getDirections } = useNextActions()
+  const { getDirections } = useNextActions(triage.sessionId)
   const [directionsFailed, setDirectionsFailed] = useState(false)
   const openMaps = (name: string, lat: number, lng: number) => setDirectionsFailed(!getDirections(name, lat, lng))
 
@@ -302,7 +302,7 @@ export function TriageCard({ triage, onModeChange, onSelectFacility }: TriageCar
         {/* Emergent: 911 CTA + secondary actions */}
         {triage.severity === "emergent" && (
           <div className="flex flex-col gap-2">
-            <EmergencyCall variant="primary" />
+            <EmergencyCall variant="primary" sessionId={triage.sessionId} />
             {recommended && (
               <GhostButton
                 onClick={() => openMaps(recommended.name, recommended.lat, recommended.lng)}

@@ -12,6 +12,7 @@ import { cnTowerIcon, userIcon, manualPinIcon } from './config/icons'
 import { useGeolocation } from '../../hooks/useGeolocation'
 import { useAnchor } from '../../hooks/useAnchor'
 import { LOOKUP_PROXIMITY, readLookupAnchor, type LookupAnchor } from '../../lib/lookupAnchor'
+import { useLookupShown } from '../../hooks/useLookupShown'
 import { useProximitySearch } from '../../hooks/useProximitySearch'
 import { useMap } from 'react-leaflet'
 import { type CategoryFilter, FILTER_OPTIONS } from './config/categories'
@@ -218,6 +219,16 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
   // passesSubFilters reads exactly the filter values listed here
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [facilities, proximity, proximityLoading, proximityResults, distanceMap, categoryFilter, openNow, open24h, openWeekends, waitTime, nearestOn, nearest])
+
+  const atLookupPin = lookupAnchor !== null && manualPin !== null &&
+    manualPin.lat === lookupAnchor.lat && manualPin.lng === lookupAnchor.lng
+  // Counts what is drawn. Without nearby results the full list is drawn, which is not a lookup result.
+  useLookupShown(
+    lookupAnchor,
+    atLookupPin,
+    proximityLoading || facilitiesLoading,
+    proximityResults.length > 0 ? displayedFacilities.length : 0,
+  )
 
   return (
     <div className="relative h-full w-full isolate">

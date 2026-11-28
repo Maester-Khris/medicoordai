@@ -194,6 +194,7 @@ export interface RouteResult {
 
 export interface TriageUIState {
   active:                boolean
+  sessionId:             string | null
   severity:              Severity | null
   reasoning:             string | null
   recommendedFacility:   FacilityCandidate | null

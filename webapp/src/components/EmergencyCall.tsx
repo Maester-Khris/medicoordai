@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react"
 import { EMERGENCY_COPY } from "../lib/emergency"
+import { postCallEmergencyTapped } from "../lib/guestEvents"
 
 interface EmergencyCallProps {
   variant: "primary" | "link"
+  sessionId: string | null
   // Injected for tests; defaults to the device's pointer type.
   touch?: boolean
   // Where the trigger sits in its row; the panel always uses the full width.
@@ -42,7 +44,7 @@ const LINK_STYLE = {
 
 // LEGAL: runs only from a tap or key press. On touch devices the link opens the dialer;
 // the user still has to press call. On web it shows the template panel only.
-export function EmergencyCall({ variant, touch, align = "center", panel = "inline", onOpen }: EmergencyCallProps) {
+export function EmergencyCall({ variant, sessionId, touch, align = "center", panel = "inline", onOpen }: EmergencyCallProps) {
   const [open, setOpen] = useState(false)
   const titleRef = useRef<HTMLParagraphElement>(null)
   const isTouch = touch ?? isTouchDevice()
@@ -50,7 +52,11 @@ export function EmergencyCall({ variant, touch, align = "center", panel = "inlin
   const style = variant === "primary" ? PRIMARY_STYLE : LINK_STYLE
   const className = `flex items-center ${align === "start" ? "justify-start" : "justify-center"} w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 whitespace-nowrap`
 
-  const reveal = () => { setOpen(true); onOpen?.() }
+  const reveal = () => {
+    setOpen(true)
+    onOpen?.()
+    void postCallEmergencyTapped(sessionId)
+  }
 
   useEffect(() => {
     if (open) titleRef.current?.focus()

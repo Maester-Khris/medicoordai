@@ -31,6 +31,7 @@ import { useNextActions } from '../../hooks/useNextActions'
 import type { SendResult } from '../../hooks/useConversations'
 import { failureMessage } from '../../lib/sendFailure'
 import { busyMessage } from '../../lib/busy'
+import { readLookupAnchor } from '../../lib/lookupAnchor'
 
 interface MobileLayoutProps {
   facilities: Facility[]
@@ -70,12 +71,15 @@ export function MobileLayout({
   const { user, isGuest } = useAuth()
   const config = useConfig()
   const [usingFallbackLocation, setUsingFallbackLocation] = useState(false)
+  const [lookupAnchor] = useState(readLookupAnchor)
   const geo = useGeolocation()
   const { triage, applyTriageResult, changeMode, reset: triageReset } = useTriageState()
-  const { getDirections } = useNextActions()
 
   // Chat state (previously in AiAssistantTab)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
+  // A result keeps its own chat: a late reply can put one on screen after "New conversation".
+  const tapSessionId = triage.active ? triage.sessionId : activeSessionId
+  const { getDirections } = useNextActions(tapSessionId)
   const [messages, setMessages] = useState<Message[]>([])
   const [omniValue, setOmniValue] = useState('')
   const [progressStage, setProgressStage] = useState<ProgressStage>('idle')
@@ -280,6 +284,7 @@ export function MobileLayout({
         onStateChange={setSheetState}
         heights={heights}
         bottomOffset={geometry.bottomOffset}
+        sessionId={tapSessionId}
         messages={messages}
         answers={pendingQuestion ? { messageId: pendingQuestion.messageId, node: answerNode } : null}
         resultSlot={triage.active ? (
@@ -294,8 +299,8 @@ export function MobileLayout({
           <FacilityList
             facilities={facilities}
             loading={facilitiesLoading}
-            origin={geo.coords ?? config.downtown_fallback}
-            originIsFallback={geo.coords === null}
+            origin={lookupAnchor ?? geo.coords ?? config.downtown_fallback}
+            originIsFallback={lookupAnchor === null && geo.coords === null}
             onShowOnMap={handleShowOnMap}
             onDirections={getDirections}
           />

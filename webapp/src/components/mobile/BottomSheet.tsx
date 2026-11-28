@@ -16,6 +16,7 @@ interface BottomSheetProps {
   onStateChange: (state: SheetState) => void
   heights: Record<SheetState, number>
   bottomOffset: number
+  sessionId: string | null
   messages: Message[]
   answers?: { messageId: string; node: ReactNode } | null
   resultSlot: ReactNode
@@ -64,7 +65,7 @@ const STATUS_TEXT = {
 } as const
 
 export function BottomSheet({
-  state, onStateChange, heights, bottomOffset,
+  state, onStateChange, heights, bottomOffset, sessionId,
   messages, answers, resultSlot, listSlot, showEmergencyStrip, hasConversation, onNewConversation,
   omniValue, onOmniChange, onSend, inputDisabled, onChipSelect,
   progressStage, locationNotice, busyText, starterPrompts,
@@ -154,7 +155,7 @@ export function BottomSheet({
             </button>
           )}
         </div>
-        {!showEmergencyStrip && <EmergencyCall variant="link" />}
+        {!showEmergencyStrip && <EmergencyCall variant="link" sessionId={sessionId} />}
         {state === 'half' ? listSlot : (
           <>
             {messages.map(msg => (
@@ -175,7 +176,7 @@ export function BottomSheet({
 
       {/* Footer: pinned to the bottom of the sheet, above the keyboard */}
       <div className="flex-none px-4 pb-2 flex flex-col gap-2">
-        {showEmergencyStrip && <EmergencyCall variant="primary" onOpen={() => onStateChange('full')} />}
+        {showEmergencyStrip && <EmergencyCall variant="primary" sessionId={sessionId} onOpen={() => onStateChange('full')} />}
         {busyText && (
           <div role="status" data-testid="busy-banner" className="text-[12px]" style={{ color: '#E2F1F5' }}>
             {busyText}

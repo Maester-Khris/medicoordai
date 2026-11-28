@@ -1,3 +1,5 @@
+import { buildDirectionsUrl } from "../../../lib/directions"
+import { postDirectionsTapped } from "../../../lib/guestEvents"
 import { formatWaitLabel } from "../../../utils/waitTimeUtils"
 import { CATEGORY_STYLES, DEFAULT_STYLE } from '../config/categories'
 
@@ -7,6 +9,9 @@ interface UnifiedFacilityPopupProps {
   name:           string
   category:       string
   address:        string
+  lat:            number
+  lng:            number
+  sessionId:      string | null
   phone?:         string | null
   weekday_hours?: string[] | null
   distanceKm?:    number
@@ -15,8 +20,9 @@ interface UnifiedFacilityPopupProps {
   predicted?:     boolean
 }
 
-export function UnifiedFacilityPopup({ name, category, address, phone, weekday_hours, distanceKm, wait_minutes, raw_wait, predicted }: UnifiedFacilityPopupProps) {
+export function UnifiedFacilityPopup({ name, category, address, lat, lng, sessionId, phone, weekday_hours, distanceKm, wait_minutes, raw_wait, predicted }: UnifiedFacilityPopupProps) {
   const style = CATEGORY_STYLES[category] ?? DEFAULT_STYLE
+  const directionsUrl = buildDirectionsUrl(lat, lng)
 
   const today = DAYS[new Date().getDay()]
   const todayEntry = weekday_hours?.find(h => h.startsWith(`${today}:`))
@@ -74,6 +80,26 @@ export function UnifiedFacilityPopup({ name, category, address, phone, weekday_h
               {phone}
             </a>
           </div>
+        )}
+        {directionsUrl && (
+          <a
+            href={directionsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => { void postDirectionsTapped(sessionId) }}
+            className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3D3A35]"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              minHeight: 24,
+              fontSize: 11,
+              fontWeight: 600,
+              color: '#3D3A35',
+              textDecoration: 'underline',
+            }}
+          >
+            Directions
+          </a>
         )}
       </div>
     </div>

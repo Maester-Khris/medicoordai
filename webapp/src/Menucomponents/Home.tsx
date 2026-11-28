@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import type { Facility, Message, Session, ConversationsCache, GeocodeResult, TappedAnswer } from '@shared/types'
 import type { SendResult } from '../hooks/useConversations'
 import { MapPanel } from '../components/map'
+import { EmergencyCall } from '../components/EmergencyCall'
 import { ChatPanel } from './subcomponent/ChatPanel'
 import { CollapsedChatEntry } from './subcomponent/CollapsedChatEntry'
 import { LoginModal } from '../components/auth/LoginModal'
@@ -176,7 +177,26 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
             onModeChange={mode => { void changeMode(mode) }}
             lookupAnchorOverride={lookupPin}
             lookupLabelOverride={lookupLabel}
+            // lifts the legend above the 911 button, which has the bottom left corner
+            bottomInset={60}
           />
+          <div
+            data-testid="map-emergency"
+            style={{
+              position: 'absolute',
+              bottom: 12,
+              left: 12,
+              zIndex: 1000,
+              width: 260,
+              // leaves the filter chips at the top clear when the panel is open on a short screen
+              maxHeight: 'calc(100% - 120px)',
+              overflowY: 'auto',
+              background: '#061219',
+              borderRadius: 10,
+            }}
+          >
+            <EmergencyCall variant="primary" sessionId={triage.sessionId} />
+          </div>
         </div>
       </div>
 

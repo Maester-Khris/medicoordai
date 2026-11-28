@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react"
 import type { GeocodeResult } from "@shared/types"
 import { GeocodeApiError, postGeocode } from "../lib/geocode"
+import { markLookup } from "../lib/lookupTiming"
 
 export type GeocodeStatus = "idle" | "loading" | "error"
 
@@ -21,8 +22,10 @@ export function useGeocode(): UseGeocodeResult {
     inFlightRef.current = true
     setError(null)
     setStatus("loading")
+    const startedAt = performance.now()
     try {
       const result = await postGeocode(text)
+      markLookup(result.lat, result.lng, startedAt)
       setStatus("idle")
       return result
     } catch (err) {

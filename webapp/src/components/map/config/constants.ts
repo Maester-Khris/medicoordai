@@ -9,6 +9,7 @@ export const cnTowerPos: [number, number] = [43.6426, -79.3871]
 
 export const INACTIVE_TRIAGE: TriageUIState = {
   active:                false,
+  sessionId:             null,
   severity:              null,
   reasoning:             null,
   recommendedFacility:   null,

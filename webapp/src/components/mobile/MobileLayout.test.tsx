@@ -9,26 +9,37 @@ const H = vi.hoisted(() => ({
     modes_enabled: ['car'], lookup_enabled: false },
   coords: { lat: 43.7, lng: -79.4 },
   applyTriageResult: vi.fn(async () => {}),
+  shown: null as null | { sessionId: string },
+  nextActionsSession: vi.fn(),
+  callTapped: vi.fn(),
+  list: vi.fn(),
+  openTab: null as null | ((tab: string) => void),
 }))
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'g1', email: undefined }, isGuest: true }) }))
 vi.mock('../../hooks/useConfig', () => ({ useConfig: () => H.config }))
 vi.mock('../map', () => ({ MapPanel: () => null }))
 vi.mock('./MobileTopBar', () => ({ MobileTopBar: () => null }))
 vi.mock('./DrawerMenu', () => ({ DrawerMenu: () => null }))
-vi.mock('./BottomNavBar', () => ({ BottomNavBar: () => null }))
+vi.mock('./BottomNavBar', () => ({
+  BottomNavBar: (props: { onTabChange: (tab: string) => void }) => { H.openTab = props.onTabChange; return null },
+}))
 vi.mock('./FacilityCardPanel', () => ({ FacilityCardPanel: () => null }))
-vi.mock('./FacilityList', () => ({ FacilityList: () => null }))
+vi.mock('./FacilityList', () => ({ FacilityList: (props: unknown) => { H.list(props); return null } }))
 vi.mock('../../hooks/useGeolocation', () => ({
   useGeolocation: () => ({ coords: H.coords, requestOnce: async () => H.coords, setCoords: () => {}, permission: 'granted' }),
 }))
 vi.mock('../../hooks/useTriageState', () => ({
   useTriageState: () => ({
     triage: { active: false, severity: null, reasoning: null, recommendedFacility: null, nearbyFacilities: [], userCoords: null,
-      routes: [], recommendedFacilityId: null, roadGeometry: null, travelMode: 'car', routeLoading: false } as TriageUIState,
+      routes: [], recommendedFacilityId: null, roadGeometry: null, travelMode: 'car', routeLoading: false,
+      sessionId: null, ...(H.shown ? { active: true, severity: 'emergent', ...H.shown } : {}) } as TriageUIState,
     applyTriageResult: H.applyTriageResult, changeMode: async () => {}, reset: () => {},
   }),
 }))
-vi.mock('../../hooks/useNextActions', () => ({ useNextActions: () => ({ getDirections: () => {} }) }))
+vi.mock('../../hooks/useNextActions', () => ({
+  useNextActions: (sessionId: string | null) => { H.nextActionsSession(sessionId); return { getDirections: () => {} } },
+}))
+vi.mock('../../lib/guestEvents', () => ({ postCallEmergencyTapped: H.callTapped, postSummaryLinkTapped: vi.fn() }))
 vi.mock('../../hooks/useSheetGeometry', () => ({
   useSheetGeometry: () => ({ peek: 120, half: 300, full: 600, free: 700, bottomOffset: 0, keyboardOpen: false }),
 }))
@@ -216,5 +227,48 @@ describe('MobileLayout tap answers', () => {
     await flush()
     expect(sendMessage).toHaveBeenCalledTimes(3)
     expect(sendMessage).toHaveBeenLastCalledWith('s1', 'Less than an hour.', COORDS, { slot_type: 'duration', option_id: 'under_hour' })
+  })
+})
+
+describe('MobileLayout taps on a result', () => {
+  afterEach(() => { H.shown = null })
+
+  // A reply can land after "New conversation": the result on screen then belongs to the old chat.
+  it('credits directions and 911 to the chat of the result on screen', async () => {
+    H.nextActionsSession.mockClear(); H.callTapped.mockClear()
+    H.shown = { sessionId: 's-old' }
+    const el = mount()
+    await flush()
+    expect(H.nextActionsSession).toHaveBeenLastCalledWith('s-old')
+    const call = Array.from(el.querySelectorAll<HTMLElement>('a, button')).find(b => /911/.test(b.textContent ?? ''))!
+    call.addEventListener('click', e => e.preventDefault())
+    await act(async () => { call.click() })
+    expect(H.callTapped).toHaveBeenCalledWith('s-old')
+  })
+})
+
+describe('MobileLayout nearby list origin', () => {
+  afterEach(() => { window.history.replaceState({}, '', '/app') })
+
+  // the list is only drawn in the half-height sheet
+  const openList = async () => {
+    await act(async () => { H.openTab!('facilities') })
+    await flush()
+  }
+  const listProps = () => H.list.mock.lastCall![0] as { origin: { lat: number; lng: number }; originIsFallback: boolean }
+
+  it('measures from the searched address, even when GPS is available', async () => {
+    window.history.replaceState({}, '', '/app?lat=43.7700&lng=-79.2500')
+    H.list.mockClear()
+    mount(); await openList()
+    expect(listProps().origin).toEqual({ lat: 43.77, lng: -79.25 })
+    expect(listProps().originIsFallback).toBe(false)
+  })
+
+  it('measures from GPS without a lookup', async () => {
+    H.list.mockClear()
+    mount(); await openList()
+    expect(listProps().origin).toEqual(COORDS)
+    expect(listProps().originIsFallback).toBe(false)
   })
 })

@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { EmergencyCall } from "./EmergencyCall"
 import { EMERGENCY_COPY } from "../lib/emergency"
+
+const postCallEmergencyTapped = vi.fn()
+vi.mock("../lib/guestEvents", () => ({
+  postCallEmergencyTapped: (...a: unknown[]) => postCallEmergencyTapped(...a),
+}))
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -14,7 +19,7 @@ function mount(touch: boolean, variant: "primary" | "link" = "primary"): HTMLDiv
   host = document.createElement("div")
   document.body.appendChild(host)
   root = createRoot(host)
-  act(() => root!.render(<EmergencyCall touch={touch} variant={variant} />))
+  act(() => root!.render(<EmergencyCall touch={touch} variant={variant} sessionId="s-7" />))
   return host
 }
 
@@ -23,6 +28,7 @@ afterEach(() => {
   host?.remove()
   root = null
   host = null
+  postCallEmergencyTapped.mockReset()
 })
 
 describe("EmergencyCall", () => {
@@ -62,5 +68,22 @@ describe("EmergencyCall", () => {
 
   it("the link variant uses the header wording", () => {
     expect(mount(false, "link").textContent).toBe(EMERGENCY_COPY.headerLink)
+  })
+
+  it("records each opening of the panel with the chat session, and not the Close button", () => {
+    const el = mount(false)
+    expect(postCallEmergencyTapped).not.toHaveBeenCalled()
+    act(() => el.querySelector("button")!.click())
+    expect(postCallEmergencyTapped).toHaveBeenCalledWith("s-7")
+    act(() => (el.querySelector("[data-testid=emergency-close]") as HTMLButtonElement).click())
+    expect(postCallEmergencyTapped).toHaveBeenCalledTimes(1)
+  })
+
+  it("records a tap on the touch dialer link", () => {
+    const el = mount(true)
+    const link = el.querySelector("a")!
+    link.addEventListener("click", e => e.preventDefault())
+    act(() => link.click())
+    expect(postCallEmergencyTapped).toHaveBeenCalledWith("s-7")
   })
 })

@@ -330,7 +330,7 @@ export function ChatPanel({
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-3 mt-1">
-          <div className="flex-none"><EmergencyCall variant="link" align="start" panel="overlay" /></div>
+          <div className="flex-none"><EmergencyCall variant="link" align="start" panel="overlay" sessionId={activeSessionId} /></div>
             <button
               onClick={handleNewConversation}
               disabled={!user}
