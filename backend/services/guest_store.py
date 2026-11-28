@@ -155,18 +155,20 @@ def upsert_feedback(guest_id: str, session_id: str, message_id: str, thumb: str,
 def record_event(
     guest_id: str,
     event_type: str,
-    session_id: str,
+    session_id: str | None,
     mode: str | None = None,
     duration_ms: int | None = None,
 ) -> bool:
-    if not _is_uuid(session_id):
-        return False
-    owned = demo_db.fetch_one(
-        "select 1 as ok from sessions where id = %s and guest_id = %s", (session_id, guest_id)
-    )
-    if owned is None:
-        return False
-    # the conflict target must repeat the predicate of the partial unique index (revision 0009)
+    if session_id is not None:
+        if not _is_uuid(session_id):
+            return False
+        owned = demo_db.fetch_one(
+            "select 1 as ok from sessions where id = %s and guest_id = %s", (session_id, guest_id)
+        )
+        if owned is None:
+            return False
+    # the conflict target must repeat the predicate of the partial unique index (revision 0009);
+    # rows with a null session_id are outside the unique index, so every one is kept
     demo_db.execute(
         """
         insert into events (guest_id, session_id, type, mode, duration_ms) values (%s, %s, %s, %s, %s)

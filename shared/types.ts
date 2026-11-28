@@ -246,11 +246,11 @@ export interface FeedbackRequest {
 }
 
 export interface GuestEventRequest {
-  type:         "route_drawn" | "mode_changed" | "summary_link_tapped"
-  session_id:   string
-  mode?:        TravelModeKey   // required for mode_changed; sent with route_drawn
-  duration_ms?: number          // mode_changed only: click to route redrawn, 0..120000
-  element_id?:  string          // summary_link_tapped only: 3 digits with an optional dot suffix
+  type:         "route_drawn" | "mode_changed" | "summary_link_tapped" | "lookup_shown" | "directions_tapped" | "call_911_tapped" // client-postable measurement event type
+  session_id?:  string          // required for route_drawn, mode_changed, summary_link_tapped; optional for directions_tapped, call_911_tapped; forbidden for lookup_shown
+  mode?:        TravelModeKey   // required for mode_changed; optional for route_drawn; forbidden for all others
+  duration_ms?: number          // required for lookup_shown; optional for mode_changed (0..120000); forbidden for all others
+  element_id?:  string          // required for summary_link_tapped (3 digits with an optional dot suffix); forbidden for all others
 }
 
 export interface RoutesRequest {

@@ -162,3 +162,46 @@ def test_an_unowned_session_for_a_summary_tap_is_404() -> None:
     with patch.object(demo.guest_store, "record_summary_event", return_value=False):
         resp = _client().post("/events", json={"type": "summary_link_tapped", "session_id": SID, "element_id": "003.1"})
     assert resp.status_code == 404
+
+
+@pytest.mark.parametrize("body, expected", [
+    ({"type": "lookup_shown", "duration_ms": 900}, (GUEST, "lookup_shown", None, None, 900)),
+    ({"type": "directions_tapped"}, (GUEST, "directions_tapped", None, None, None)),
+    ({"type": "call_911_tapped"}, (GUEST, "call_911_tapped", None, None, None)),
+    ({"type": "directions_tapped", "session_id": SID}, (GUEST, "directions_tapped", SID, None, None)),
+    ({"type": "call_911_tapped", "session_id": SID}, (GUEST, "call_911_tapped", SID, None, None)),
+])
+def test_funnel_events_are_recorded(body: dict, expected: tuple) -> None:
+    with patch.object(demo.guest_store, "record_event", return_value=True) as record:
+        resp = _client().post("/events", json=body)
+    assert resp.status_code == 204
+    record.assert_called_once_with(*expected)  # a missing session stays None, never the text "None"
+
+
+@pytest.mark.parametrize("body", [
+    {"type": "lookup_shown"},                                                    # duration is required
+    {"type": "lookup_shown", "duration_ms": 900, "session_id": SID},             # never tied to a chat
+    {"type": "lookup_shown", "duration_ms": 900, "mode": "walk"},
+    {"type": "lookup_shown", "duration_ms": 900, "element_id": "003"},
+    {"type": "lookup_shown", "duration_ms": -1},
+    {"type": "lookup_shown", "duration_ms": 120001},
+    {"type": "directions_tapped", "duration_ms": 5},
+    {"type": "directions_tapped", "mode": "car"},
+    {"type": "directions_tapped", "element_id": "003"},
+    {"type": "call_911_tapped", "duration_ms": 5},
+    {"type": "call_911_tapped", "mode": "car"},
+    {"type": "call_911_tapped", "element_id": "003"},
+    {"type": "route_drawn"},                                                     # session still required
+    {"type": "mode_changed", "mode": "walk"},                                    # session still required
+    {"type": "summary_link_tapped", "element_id": "003.1"},                      # session still required
+])
+def test_funnel_events_with_bad_fields_are_422(body: dict) -> None:
+    with patch.object(demo.guest_store, "record_event", return_value=True) as record:
+        assert _client().post("/events", json=body).status_code == 422
+    record.assert_not_called()
+
+
+def test_a_tap_for_an_unowned_session_is_404() -> None:
+    with patch.object(demo.guest_store, "record_event", return_value=False):
+        resp = _client().post("/events", json={"type": "directions_tapped", "session_id": SID})
+    assert resp.status_code == 404

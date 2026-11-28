@@ -44,13 +44,15 @@ async def post_feedback(body: FeedbackRequest, actor: object = Depends(get_actor
 @router.post("/events", status_code=204)
 async def post_event(body: GuestEventRequest, actor: object = Depends(get_actor)) -> Response:
     guest_id = _guest_id(actor)
+    session_id = str(body.session_id) if body.session_id is not None else None
     if body.type == "summary_link_tapped":
+        assert session_id is not None
         recorded = await run_in_threadpool(
-            guest_store.record_summary_event, guest_id, body.type, str(body.session_id), None, body.element_id
+            guest_store.record_summary_event, guest_id, body.type, session_id, None, body.element_id
         )
     else:
         recorded = await run_in_threadpool(
-            guest_store.record_event, guest_id, body.type, str(body.session_id), body.mode, body.duration_ms
+            guest_store.record_event, guest_id, body.type, session_id, body.mode, body.duration_ms
         )
     if not recorded:
         raise HTTPException(404, "Session not found")

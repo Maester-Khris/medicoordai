@@ -309,3 +309,33 @@ def test_the_database_refuses_a_summary_field_on_the_wrong_event_or_a_bad_value(
                 "insert into events (guest_id, session_id, type, summary_kind, element_id) values (%s, %s, %s, %s, %s)",
                 (gid, session["id"], sql_type, kind, element),
             )
+
+
+def test_a_tap_without_a_session_keeps_every_row(guest) -> None:
+    gid = guest()
+    assert guest_store.record_event(gid, "directions_tapped", None) is True
+    assert guest_store.record_event(gid, "directions_tapped", None) is True
+    assert guest_store.record_event(gid, "lookup_shown", None, None, 850) is True
+    rows = demo_db.fetch_all(
+        "select type, session_id, duration_ms from events where guest_id = %s order by id", (gid,)
+    )
+    assert rows == [
+        {"type": "directions_tapped", "session_id": None, "duration_ms": None},
+        {"type": "directions_tapped", "session_id": None, "duration_ms": None},
+        {"type": "lookup_shown", "session_id": None, "duration_ms": 850},
+    ]
+
+
+def test_a_tap_with_a_session_is_kept_once_per_type(guest) -> None:
+    gid = guest()
+    session = guest_store.create_session(gid, "pytest-event-tap")
+    for event_type in ("directions_tapped", "directions_tapped", "call_911_tapped", "call_911_tapped"):
+        assert guest_store.record_event(gid, event_type, session["id"]) is True
+    assert demo_db.fetch_one("select count(*) as n from events where session_id = %s",
+                             (session["id"],)) == {"n": 2}
+
+
+def test_a_malformed_session_id_is_not_recorded_as_a_sessionless_tap(guest) -> None:
+    gid = guest()
+    assert guest_store.record_event(gid, "directions_tapped", "not-a-uuid") is False
+    assert demo_db.fetch_one("select count(*) as n from events where guest_id = %s", (gid,)) == {"n": 0}
