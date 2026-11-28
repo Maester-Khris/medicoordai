@@ -18,6 +18,13 @@ _COT_NOTE = "From the COT 2012 document, no online reference yet"
 # Marks elements whose source is the COT 2012 document (the data's `source` text starts with this).
 _COT_SOURCE_PREFIX = "CTAS COT"
 
+# These names end in a broken repeat in the data file, which the triage matcher shares and we do not edit.
+_DISPLAY_NAMES = {
+    "004": "Chest pain (non cardiac features)",
+    "005": "Palpitations / Irregular heart beat",
+    "007": "General weakness",
+}
+
 # The severity is the classifier's decided value, never the extract model's; for emergent the caller appends the app's 911 line.
 _CLOSING_TEMPLATE = "Based on what you shared, we assessed this as {severity}."
 
@@ -49,7 +56,7 @@ def render_verified(
         source = base if el.kind == "complaint" else f"{base}, “{clean_indicator(el.indicator or '')}”"
         source_url = page.url if page is not None else None
         source_note = _COT_NOTE if el.source.startswith(_COT_SOURCE_PREFIX) else None
-        claim = f"{_CLAIM_PREFIX} {el.complaint_name}"
+        claim = f"{_CLAIM_PREFIX} {_DISPLAY_NAMES.get(el.complaint_id, el.complaint_name)}"
         evidence.append(
             SummaryEvidence(
                 quote=pair.quote,

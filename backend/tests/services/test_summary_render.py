@@ -112,3 +112,16 @@ def test_clean_indicator_leaves_other_labels_alone() -> None:
 
     assert clean_indicator("Shock") == "Shock"
     assert clean_indicator("2 Hemodynamic compromise") == "Hemodynamic compromise"
+
+
+@pytest.mark.parametrize(
+    ("element_id", "shown"),
+    [
+        ("004", "Chest pain (non cardiac features)"),
+        ("005", "Palpitations / Irregular heart beat"),
+        ("007", "General weakness"),
+    ],
+)
+def test_a_broken_complaint_name_is_shown_cleaned(element_id: str, shown: str) -> None:
+    ev = render_verified([VerifiedPair(element_id=element_id, quote="some words here")], "urgent", OPENER).evidence[0]
+    assert ev.claim == f"So we looked at the warning signs for: {shown}"

@@ -3,7 +3,8 @@ Relevance guard for the situation summary: pure checks that run after the quotes
 
 `verify` proves a quote is really in the patient's words and the element id is valid; it cannot tell
 whether the pairing makes sense. This module removes the pairings a patient could read as wrong:
-a quote that denies the symptom or mentions it only as history is dropped, and so is every indicator that
+a quote that denies anything, or mentions the symptom only as history, is dropped, as is a complaint that
+must never be named to a patient and every indicator that
 services.summary_evidence does not allow (today: all of them). It is not moved to its parent complaint: nothing checks that the
 quote is about that complaint. Showing less never misleads, so every doubt resolves toward dropping.
 """
@@ -19,6 +20,9 @@ from services.summary_evidence import NEGATION_CUES, states_indicator, tokens
 _MAX_PAIRS = 3
 _CUE_WINDOW = 4
 _STEM_LENGTH = 5
+# Naming these to a patient can alarm or read as a diagnosis, whatever the quote says: both cardiac arrests,
+# respiratory arrest, and "Depression / Suicidal / Deliberate self harm".
+_NEVER_SHOWN = frozenset({"001", "002", "351", "652"})
 _MIN_WORD_LENGTH = 4
 
 # "not breathing", "not stopped": the negated word is itself the symptom, so the cue is no denial.
@@ -50,11 +54,12 @@ def _element_stems(element: Element) -> frozenset[str]:
     return _stems(f"{element.complaint_name} {element.indicator or ''}")
 
 
-def _denied_before(clause: list[str], index: int) -> bool:
+def _has_denial(clause: list[str]) -> bool:
+    """Any denial counts: patients deny a symptom in other words than its name ("no dizziness" for Vertigo)."""
     if _INTENSIFIERS.intersection(clause):
         return False
-    for position in range(max(0, index - _CUE_WINDOW), index):
-        if clause[position] not in NEGATION_CUES:
+    for position, token in enumerate(clause):
+        if token not in NEGATION_CUES:
             continue
         following = clause[position + 1] if position + 1 < len(clause) else ""
         if following not in _LOST_FUNCTION:
@@ -72,21 +77,23 @@ def _history_near(clause: list[str], index: int) -> bool:
 def _negated_or_history(quote: str, element: Element) -> bool:
     element_stems = _element_stems(element)
     for clause in _clauses(quote):
+        if _has_denial(clause):
+            return True
         for index, token in enumerate(clause):
             if len(token) < _MIN_WORD_LENGTH or token[:_STEM_LENGTH] not in element_stems:
                 continue
-            if _denied_before(clause, index) or _history_near(clause, index):
+            if _history_near(clause, index):
                 return True
     return False
 
 
 def refine(pairs: Sequence[VerifiedPair], elements: Mapping[str, Element]) -> tuple[VerifiedPair, ...]:
-    """Drop negated, history-only and unsupported-indicator pairs, then dedupe and cap at 3."""
+    """Drop never-shown, negated, history-only and unsupported-indicator pairs, then dedupe and cap at 3."""
     refined: list[VerifiedPair] = []
     seen: set[str] = set()
     for pair in pairs:
         element = elements[pair.element_id]
-        if _negated_or_history(pair.quote, element):
+        if element.complaint_id in _NEVER_SHOWN or _negated_or_history(pair.quote, element):
             continue
         if element.kind == "indicator" and not states_indicator(element.indicator or "", pair.quote):
             continue

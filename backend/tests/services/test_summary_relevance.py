@@ -25,8 +25,7 @@ def test_a_denied_symptom_is_dropped() -> None:
 
 
 def test_past_history_is_dropped() -> None:
-    quote = "I've had depression before. I'm not thinking of hurting myself. I'm not on any medication for it."
-    assert _one("351", quote) == ()
+    assert _one("352", "I've had anxiety before.") == ()
 
 
 def test_an_indicator_with_no_shared_word_is_dropped_not_moved_to_its_complaint() -> None:
@@ -97,16 +96,21 @@ def _dev_rows() -> list[dict]:
     return json.loads((Path(__file__).parent.parent / "fixtures" / "summary_indicator_dev_labels.json").read_text())
 
 
+# Labelled "show", but the guard now drops any quote with a denial word, here part of the symptom
+# ("almost no energy", "doesn't know what day it is").
+_LOST_TO_THE_DENIAL_GUARD = {"L21", "L22", "D20"}
+
+
 def test_the_development_labels_still_hold_for_the_rules(monkeypatch: pytest.MonkeyPatch) -> None:
     """A regression check only: the rules were written while looking at these rows, so passing says
     nothing about new conversations. The rules are switched on here; in the product they are off."""
     monkeypatch.setattr(summary_evidence, "ENABLED_INDICATORS", frozenset(summary_evidence.RULE_NAMES))
     rows = _dev_rows()
     wrong = [
-        f"{r['row']} labelled {r['label']}" for r in rows
+        r["row"] for r in rows
         if bool(_one(r["element_id"], r["quote"])) != (r["label"] == "show")
     ]
-    assert len(rows) == 47 and wrong == []
+    assert len(rows) == 47 and set(wrong) == _LOST_TO_THE_DENIAL_GUARD
 
 
 def test_empty_input_gives_empty_tuple() -> None:
@@ -117,9 +121,38 @@ def test_real_emergency_wording_is_not_mistaken_for_a_denial() -> None:
     cases = [
         ("404", "I have never had a headache this bad"),
         ("651", "My baby is not breathing"),
+        ("401", "He's collapsed and isn't responding."),
         ("254", "I've not stopped having diarrhea"),
-        ("003", "No, but the chest pain is spreading to my arm."),
         ("404", "the headache started before lunch and is the worst ever"),
     ]
     for element_id, quote in cases:
         assert _one(element_id, quote) == (VerifiedPair(element_id=element_id, quote=quote),), quote
+
+
+def test_a_denial_worded_differently_from_the_complaint_is_dropped() -> None:
+    for element_id, quote in [
+        ("403", "No dizziness at all."),
+        ("257", "I'm not throwing up."),
+        ("405", "He hasn't had any fits."),
+    ]:
+        assert _one(element_id, quote) == (), quote
+
+
+def test_a_denial_anywhere_in_the_quote_drops_the_pair() -> None:
+    # Accepted cost: a quote that denies one thing and states another is dropped too.
+    assert _one("003", "No, but the chest pain is spreading to my arm.") == ()
+
+
+def test_alarming_complaints_are_never_shown() -> None:
+    for element_id, quote in [
+        ("001", "He's collapsed and isn't responding."),
+        ("002", "He was hit hard and collapsed."),
+        ("351", "I've been feeling really down lately."),
+        ("652", "My baby is not breathing"),
+    ]:
+        assert _one(element_id, quote) == (), element_id
+
+
+def test_a_hidden_complaint_does_not_use_a_place_under_the_cap() -> None:
+    pairs = [VerifiedPair(element_id=eid, quote="I've been throwing up.") for eid in ("351", "257", "254", "405")]
+    assert [p.element_id for p in refine(pairs, E)] == ["257", "254", "405"]

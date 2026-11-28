@@ -61,3 +61,13 @@ clinician asked about the rules.
 review fixes, 8 of 9 new, deliberately hard wordings still showed a wrong indicator. The rules stay for experiments.
 Consequence: no citation carries a manual page link. Complaint pairs are unchanged and have their own known errors
 (a denied word such as "No cough" can select the complaint). The summary flag stays off.
+
+## Amendment 2026-11-28: broad denial rule, hidden complaints, display names (owner approved)
+The full 54-case run showed "No dizziness at all." cited as Vertigo: the denial check only looked next to a word
+resembling the complaint name. Now a denial word in any clause of the quote drops the pair, with the same exceptions
+(a lost function such as "isn't responding", and intensifiers such as "worst ever"). Accepted cost: quotes where the
+denial word is part of the symptom ("almost no energy", "doesn't know what day it is") are dropped too; three
+development labels are listed by name in the test. Revisit this before indicators come back.
+Complaints 001, 002 (cardiac arrest), 652 (respiratory arrest) and 351 (depression, suicidal, self harm) are never
+shown: naming them can alarm or read as a diagnosis. The broken names of 004, 005 and 007 are cleaned when
+displayed; the data file is unchanged. Triage and the emergency message are unaffected.
