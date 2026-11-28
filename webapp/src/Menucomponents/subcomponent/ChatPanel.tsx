@@ -47,6 +47,7 @@ interface ChatPanelProps {
   onModeChange: (mode: TravelModeKey) => void
   onSelectFacility: (facilityId: string) => void
   onNewConversation: () => void
+  onSwitchConversation: () => void
   onCollapse?: () => void
   busyUntil: number | null
 }
@@ -81,6 +82,7 @@ export function ChatPanel({
   onModeChange,
   onSelectFacility,
   onNewConversation,
+  onSwitchConversation,
   onCollapse,
   busyUntil,
 }: ChatPanelProps) {
@@ -103,6 +105,13 @@ export function ChatPanel({
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const loadMoreRef = useRef(false)
+  // The chat on screen right now, and whether this panel still is: a reply can arrive after either changed.
+  const selectedRef = useRef<string | null>(null)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
@@ -118,6 +127,7 @@ export function ChatPanel({
   }, [localMessages])
 
   const handleNewConversation = () => {
+    selectedRef.current = null
     setActiveSessionId(null)
     setLocalMessages([])
     setSummaries({})
@@ -129,6 +139,12 @@ export function ChatPanel({
   }
 
   const handleSelectSession = (session: Session) => {
+    // The result card and map route belong to the chat that produced them.
+    if (session.id !== activeSessionId) {
+      onSwitchConversation()
+      setProgressStage("idle")
+    }
+    selectedRef.current = session.id
     setActiveSessionId(session.id)
     setLocalMessages(cache?.messages[session.id] ?? [])
     setSummaries({})
@@ -148,6 +164,8 @@ export function ChatPanel({
       setContent("")
     }
 
+    // Read before any wait, so a switch made during one of them is noticed.
+    const startedIn = selectedRef.current
     let coords = geo.coords
     if (!coords) {
       if (profile?.location_preference === 'always') {
@@ -164,14 +182,22 @@ export function ChatPanel({
     let sid = activeSessionId
     if (!sid) {
       const session = await createSession(text)
+      const stillHere = mountedRef.current && selectedRef.current === startedIn
       if (!session) {
+        if (!stillHere) return
         if (!answer) setContent(text)
         setLocalMessages(prev => [...prev, failureMessage(activeSessionId ?? "", user.id)])
         return
       }
       sid = session.id
-      setActiveSessionId(sid)
+      // The message is still sent if the visitor moved on; only the screen is left alone.
+      if (stillHere) {
+        selectedRef.current = sid
+        setActiveSessionId(sid)
+      }
     }
+    const chatId = sid
+    const onScreen = () => mountedRef.current && selectedRef.current === chatId
 
     const optimisticUserMsg: Message = {
       id: crypto.randomUUID(),
@@ -181,12 +207,15 @@ export function ChatPanel({
       content: text,
       created_at: new Date().toISOString(),
     }
-    setLocalMessages(prev => [...prev, optimisticUserMsg])
-
-    setProgressStage("typing")
+    if (onScreen()) {
+      setLocalMessages(prev => [...prev, optimisticUserMsg])
+      setProgressStage("typing")
+    }
     const response = answer
       ? await sendMessage(sid, text, coords, answer)
       : await sendMessage(sid, text, coords)
+    // The conversation cache already holds a successful reply, so it shows when this chat is opened again.
+    if (!onScreen()) return
 
     if (response === "busy" || response === "failed") {
       // Keep the text for a retry; show the failure (the busy banner already explains a busy answer).
@@ -217,6 +246,7 @@ export function ChatPanel({
         setPendingQuestion(null)
         setProgressStage("analyzing")
         await onTriageResult(response.triage, coords, sid)
+        if (!onScreen()) return
         setProgressStage("complete")
         setTimeout(() => setProgressStage("idle"), 800)
       } else {

@@ -6,12 +6,14 @@ import { MemoryRouter } from "react-router-dom"
 import Home from "./Home"
 import { EMERGENCY_COPY } from "../lib/emergency"
 
-const H = vi.hoisted(() => ({ sessionId: null as string | null, tapped: vi.fn(), mapInset: vi.fn() }))
+const H = vi.hoisted(() => ({ sessionId: null as string | null, tapped: vi.fn(), mapInset: vi.fn(), reset: vi.fn(), switchChat: null as null | (() => void) }))
 vi.mock("../lib/guestEvents", () => ({ postCallEmergencyTapped: H.tapped }))
 vi.mock("../components/map", () => ({
   MapPanel: (props: { bottomInset?: number }) => { H.mapInset(props.bottomInset); return <div data-testid="map" /> },
 }))
-vi.mock("./subcomponent/ChatPanel", () => ({ ChatPanel: () => <div data-testid="chat" /> }))
+vi.mock("./subcomponent/ChatPanel", () => ({
+  ChatPanel: (props: { onSwitchConversation: () => void }) => { H.switchChat = props.onSwitchConversation; return <div data-testid="chat" /> },
+}))
 vi.mock("./subcomponent/CollapsedChatEntry", () => ({ CollapsedChatEntry: () => <div data-testid="rail" /> }))
 vi.mock("../components/auth/LoginModal", () => ({ LoginModal: () => null }))
 vi.mock("../components/auth/UserMenu", () => ({ UserMenu: () => null }))
@@ -23,7 +25,7 @@ vi.mock("../hooks/useConfig", () => ({ useConfig: () => ({ lookup_enabled: true 
 vi.mock("../hooks/useTriageState", () => ({
   useTriageState: () => ({
     triage: { active: false, sessionId: H.sessionId }, applyTriageResult: vi.fn(), changeMode: vi.fn(),
-    selectFacility: vi.fn(), reset: vi.fn(),
+    selectFacility: vi.fn(), reset: H.reset,
   }),
 }))
 
@@ -70,5 +72,14 @@ describe("911 on the desktop map", () => {
     const box = host.querySelector<HTMLElement>('[data-testid="map-emergency"]')!
     expect(box.style.maxHeight).toBe("calc(100% - 120px)")
     expect(box.style.overflowY).toBe("auto")
+  })
+})
+
+describe("switching chats on desktop", () => {
+  it("clears the shown result and its map route", () => {
+    H.reset.mockReset()
+    mount("")
+    act(() => H.switchChat!())
+    expect(H.reset).toHaveBeenCalledTimes(1)
   })
 })

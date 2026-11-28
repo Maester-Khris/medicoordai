@@ -159,6 +159,8 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
             onModeChange={mode => { void changeMode(mode) }}
             onSelectFacility={selectFacility}
             onNewConversation={handleNewConversation}
+            // Not handleNewConversation: that remounts the panel and would lose the chosen chat.
+            onSwitchConversation={triageReset}
             // Collapsing belongs to lookup arrivals; everyone else keeps the chat as it was.
             onCollapse={lookupPin !== null ? () => { setCollapsedByVisitor(true); setChatOpen(false) } : undefined}
             busyUntil={busyUntil}

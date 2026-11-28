@@ -69,6 +69,7 @@ function reply(content: string, question: AnswerQuestion | null, triage: TriageR
 let root: Root | null = null
 let host: HTMLDivElement | null = null
 const sendMessage = vi.fn()
+let createSession: () => Promise<Session | null> = async () => SESSION
 
 function draw(busyUntil: number | null): void {
   act(() => root!.render(
@@ -77,7 +78,7 @@ function draw(busyUntil: number | null): void {
       facilitiesLoading={false}
       conversationsCache={null}
       sendMessage={sendMessage}
-      createSession={async () => SESSION}
+      createSession={createSession}
       loadOlderMessages={async () => []}
       busyUntil={busyUntil}
     />,
@@ -102,7 +103,7 @@ async function startWith(el: HTMLElement, first: ChatMessageResponse): Promise<v
   await flush()
 }
 
-beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); sendMessage.mockReset(); H.applyTriageResult.mockClear() })
+beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); sendMessage.mockReset(); H.applyTriageResult.mockClear(); createSession = async () => SESSION })
 afterEach(() => {
   act(() => root?.unmount())
   host?.remove()
@@ -270,5 +271,82 @@ describe('MobileLayout nearby list origin', () => {
     mount(); await openList()
     expect(listProps().origin).toEqual(COORDS)
     expect(listProps().originIsFallback).toBe(false)
+  })
+})
+
+describe('MobileLayout late replies', () => {
+  const URGENT = { severity: 'urgent', reasoning: 'r', recommended_facility: null, nearby_facilities: [] } as TriageResult
+
+  function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>(done => { resolve = done })
+    return { promise, resolve }
+  }
+  const arrive = <T,>(late: { resolve: (value: T) => void }, value: T) => act(async () => { late.resolve(value) })
+  const newConversation = async (el: HTMLElement) => {
+    const fresh = Array.from(el.querySelectorAll('button')).find(b => b.textContent === 'New conversation')!
+    await act(async () => { fresh.click() })
+  }
+  /** Sends the first message of a chat and leaves its reply on the way. */
+  async function sendAndWait(el: HTMLElement) {
+    const late = deferred<ChatMessageResponse | 'failed'>()
+    sendMessage.mockReturnValueOnce(late.promise)
+    await act(async () => { chip(el).click() })
+    return late
+  }
+
+  it('keeps a late reply and its result out of a new conversation', async () => {
+    const el = mount()
+    const late = await sendAndWait(el)
+    await newConversation(el)
+    const fresh = el.textContent
+    await arrive(late, reply('Go to the clinic.', null, URGENT))
+    expect(el.textContent).toBe(fresh)
+    expect(H.applyTriageResult).not.toHaveBeenCalled()
+  })
+
+  it('keeps a late failure and its typed text out of a new conversation', async () => {
+    const el = mount()
+    const late = await sendAndWait(el)
+    await newConversation(el)
+    const fresh = el.textContent
+    await arrive(late, 'failed' as const)
+    expect(el.textContent).toBe(fresh)
+    expect(el.querySelector('textarea')!.value).toBe('')
+  })
+
+  it('leaves the new conversation loading when the old reply arrives', async () => {
+    const el = mount()
+    const old = await sendAndWait(el)
+    await newConversation(el)
+    await sendAndWait(el)
+    await arrive(old, reply('Old answer.', null))
+    expect(el.textContent).toContain('Sending...')
+    expect(el.textContent).not.toContain('Old answer.')
+  })
+
+  // The button is on screen during creation only after an earlier failure left a message there.
+  it('does not pull the old chat back when a new chat is still being created', async () => {
+    createSession = async () => null
+    const el = mount()
+    await act(async () => { chip(el).click() })
+    await flush()
+    const created = deferred<Session | null>()
+    createSession = () => created.promise
+    draw(null)
+    sendMessage.mockResolvedValueOnce(reply('Go to the clinic.', null, URGENT))
+    const box = el.querySelector<HTMLTextAreaElement>('textarea')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, 'second try')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => { el.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click() })
+    await newConversation(el)
+    const fresh = el.textContent
+    await arrive(created, SESSION)
+    await flush()
+    expect(sendMessage).toHaveBeenCalledTimes(1) // the message is still sent
+    expect(el.textContent).toBe(fresh)
+    expect(H.applyTriageResult).not.toHaveBeenCalled()
   })
 })

@@ -1,5 +1,5 @@
 // webapp/src/components/mobile/MobileLayout.tsx
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useConfig } from "../../hooks/useConfig"
 import { FALLBACK_NOTICE, requestLocation, resolveDemoCoords } from "../../lib/demoLocation"
 import type {
@@ -77,7 +77,7 @@ export function MobileLayout({
 
   // Chat state (previously in AiAssistantTab)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
-  // A result keeps its own chat: a late reply can put one on screen after "New conversation".
+  // Directions and 911 taps are credited to the chat that produced the result on screen.
   const tapSessionId = triage.active ? triage.sessionId : activeSessionId
   const { getDirections } = useNextActions(tapSessionId)
   const [messages, setMessages] = useState<Message[]>([])
@@ -86,6 +86,8 @@ export function MobileLayout({
   const [pendingQuestion, setPendingQuestion] = useState<{ question: AnswerQuestion; messageId: string; label: string } | null>(null)
   const [chosenId, setChosenId] = useState<string | null>(null)
   const [answerKey, setAnswerKey] = useState(0)
+  // Counts "New conversation": a reply sent before the latest one must not reach the screen.
+  const conversationRef = useRef(0)
 
   // Nav
   const [sheetState, setSheetState] = useState<SheetState>('peek')
@@ -111,6 +113,7 @@ export function MobileLayout({
   }, [user]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleNewConversation = useCallback(() => {
+    conversationRef.current += 1
     triageReset()
     setHighlightRequest(null)
     setActiveSessionId(null)
@@ -140,6 +143,9 @@ export function MobileLayout({
       setOmniValue('')
     }
     setSheetState('full')
+    // Read before any wait, so a new conversation started during one of them is noticed.
+    const startedIn = conversationRef.current
+    const onScreen = () => conversationRef.current === startedIn
 
     let coords = geo.coords
     if (!coords) coords = await requestLocation(geo.requestOnce, config)
@@ -152,12 +158,14 @@ export function MobileLayout({
     if (!sid) {
       const session = await createSession(text)
       if (!session) {
+        if (!onScreen()) return
         if (!answer) setOmniValue(text)
         setMessages(prev => [...prev, failureMessage('', user.id)])
         return
       }
       sid = session.id
-      setActiveSessionId(sid)
+      // The message is still sent if the visitor moved on; only the screen is left alone.
+      if (onScreen()) setActiveSessionId(sid)
     }
 
     const optimisticMsg: Message = {
@@ -168,12 +176,15 @@ export function MobileLayout({
       content: text,
       created_at: new Date().toISOString(),
     }
-    setMessages(prev => [...prev, optimisticMsg])
-    setProgressStage('typing')
+    if (onScreen()) {
+      setMessages(prev => [...prev, optimisticMsg])
+      setProgressStage('typing')
+    }
 
     const response = answer
       ? await sendMessage(sid, text, coords, answer)
       : await sendMessage(sid, text, coords)
+    if (!onScreen()) return
     if (response === 'busy' || response === 'failed') {
       // Keep the text for a retry; the busy banner already explains a busy answer.
       setMessages(prev => {
@@ -199,6 +210,7 @@ export function MobileLayout({
         setPendingQuestion(null)
         setProgressStage('analyzing')
         await handleApplyTriage(response.triage, coords, sid)
+        if (!onScreen()) return
         setProgressStage('complete')
         setTimeout(() => setProgressStage('idle'), 800)
       } else {
