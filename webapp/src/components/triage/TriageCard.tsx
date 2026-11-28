@@ -388,23 +388,6 @@ export function TriageCard({ triage, onModeChange, onSelectFacility }: TriageCar
             ))}
           </div>
         )}
-
-        {/* Reasoning */}
-        {triage.reasoning && (
-          <div
-            style={{
-              fontSize: 10.5,
-              color: "#7AA0B0",
-              fontStyle: "italic",
-              lineHeight: 1.5,
-              borderTop: "0.5px solid rgba(28,70,89,0.35)",
-              paddingTop: 8,
-              fontFamily: "var(--font-mono)",
-            }}
-          >
-            {triage.reasoning}
-          </div>
-        )}
       </div>
     </div>
   )

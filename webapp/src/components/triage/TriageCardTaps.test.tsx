@@ -58,3 +58,14 @@ describe("TriageCard taps", () => {
     expect(postDirectionsTapped).toHaveBeenCalledWith("s-9")
   })
 })
+
+describe("TriageCard patient text", () => {
+  it("does not show the model's internal reasoning, which can name conditions", () => {
+    const reasoning = "Possible internal injury or bleeding"
+    act(() => root!.render(
+      <TriageCard triage={{ ...triage("emergent"), reasoning }} onModeChange={() => {}} onSelectFacility={() => {}} />,
+    ))
+    expect(host.textContent).toContain("General Hospital")
+    expect(host.textContent).not.toContain(reasoning)
+  })
+})
