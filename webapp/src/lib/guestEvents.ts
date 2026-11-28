@@ -32,3 +32,10 @@ export async function postModeChanged(
   const duration_ms = Math.min(MAX_DURATION_MS, Math.max(0, Math.round(durationMs)))
   await send({ type: "mode_changed", session_id: sessionId, mode, duration_ms })
 }
+
+/** Tells the backend a manual link in the situation summary was tapped. Never throws. */
+export async function postSummaryLinkTapped(sessionId: string, elementId: string): Promise<void> {
+  const config = await getConfig()
+  if (!config.demo_mode) return
+  await send({ type: "summary_link_tapped", session_id: sessionId, element_id: elementId })
+}

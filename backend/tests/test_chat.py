@@ -774,3 +774,54 @@ class TestSlotQuestions:
              patch("routers.chat.guest_store.record_slot_event", side_effect=RuntimeError("db down")):
             resp = _guest_client().post("/chat/message", json={"session_id": FAKE_SESSION_ID, "content": "hi"})
         assert resp.status_code == 200 and resp.json()["question"] == _QUESTION
+
+
+# ── Situation summary field ───────────────────────────────────────────────────
+
+_SUMMARY = {"kind": "fallback", "severity": "urgent", "evidence": [],
+            "closing": "Based on what you shared, we assessed this as urgent."}
+
+
+class TestSituationSummaryField:
+    def test_a_triage_turn_passes_the_summary_through(self):
+        resp, _, _ = _slot_turn({"turn_type": "triage", "severity": "urgent", "reasoning": "r", "summary": _SUMMARY})
+        assert resp.status_code == 200
+        assert resp.json()["summary"] == _SUMMARY
+
+    def test_a_turn_without_a_summary_returns_null(self):
+        resp, _, _ = _slot_turn({})
+        assert resp.status_code == 200
+        assert resp.json()["summary"] is None
+
+
+class TestSummaryShownEvent:
+    def _turn(self, extra: dict, guest: bool = True, side_effect: Exception | None = None):
+        agent = MagicMock()
+        agent.respond = AsyncMock(return_value={
+            "response": "ok", "severity": "urgent", "reasoning": "r", "recommended_facility": None,
+            "nearby_facilities": [], "turn_type": "triage", **extra})
+        client = _guest_client() if guest else TestClient(_make_test_app())
+        with patch("routers.chat.check_rate_limit", return_value=None), \
+             patch("routers.chat.add_message", side_effect=[_msg("user"), _msg("assistant")]), \
+             patch("routers.chat.get_agent", return_value=agent), \
+             patch("db.supabase_select", return_value=None), \
+             patch("routers.chat.guest_store.record_summary_event", side_effect=side_effect) as record:
+            resp = client.post("/chat/message", json={"session_id": FAKE_SESSION_ID, "content": "hi"})
+        return resp, record
+
+    def test_a_shown_summary_records_its_kind_and_nothing_else(self):
+        resp, record = self._turn({"summary": _SUMMARY})
+        assert resp.status_code == 200
+        record.assert_called_once_with(FAKE_USER_ID_STR, "summary_shown", FAKE_SESSION_ID, "fallback", None)
+
+    def test_no_summary_records_nothing(self):
+        _, record = self._turn({})
+        record.assert_not_called()
+
+    def test_a_signed_in_user_records_nothing(self):
+        _, record = self._turn({"summary": _SUMMARY}, guest=False)
+        record.assert_not_called()
+
+    def test_a_write_failure_never_fails_the_request(self):
+        resp, _ = self._turn({"summary": _SUMMARY}, side_effect=RuntimeError("db down"))
+        assert resp.status_code == 200 and resp.json()["summary"] == _SUMMARY

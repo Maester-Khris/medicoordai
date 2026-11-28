@@ -166,12 +166,12 @@ def record_event(
     )
     if owned is None:
         return False
-    # the conflict target must repeat the predicate of the partial unique index (revision 0005)
+    # the conflict target must repeat the predicate of the partial unique index (revision 0009)
     demo_db.execute(
         """
         insert into events (guest_id, session_id, type, mode, duration_ms) values (%s, %s, %s, %s, %s)
         on conflict (session_id, type) where session_id is not null
-            and type not in ('mode_changed', 'slot_asked', 'answer_tapped') do nothing
+            and type not in ('mode_changed', 'slot_asked', 'answer_tapped', 'summary_shown', 'summary_link_tapped') do nothing
         """,
         (guest_id, session_id, event_type, mode, duration_ms),
     )
@@ -197,6 +197,29 @@ def record_slot_event(
     demo_db.execute(
         "insert into events (guest_id, session_id, type, slot_type, option_id) values (%s, %s, %s, %s, %s)",
         (guest_id, session_id, event_type, slot_type, option_id),
+    )
+    return True
+
+
+def record_summary_event(
+    guest_id: str,
+    event_type: Literal["summary_shown", "summary_link_tapped"],
+    session_id: str,
+    summary_kind: str | None = None,
+    element_id: str | None = None,
+) -> bool:
+    """Closed ids only, never message text. False for a malformed or unowned session."""
+    if not _is_uuid(session_id):
+        return False
+    owned = demo_db.fetch_one(
+        "select 1 as ok from sessions where id = %s and guest_id = %s", (session_id, guest_id)
+    )
+    if owned is None:
+        return False
+    # these types are outside the partial unique index (revision 0009), so every row is kept
+    demo_db.execute(
+        "insert into events (guest_id, session_id, type, summary_kind, element_id) values (%s, %s, %s, %s, %s)",
+        (guest_id, session_id, event_type, summary_kind, element_id),
     )
     return True
 

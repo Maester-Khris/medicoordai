@@ -119,11 +119,28 @@ export interface TappedAnswer {
   option_id: string
 }
 
+export interface SummaryEvidence {
+  quote:       string
+  source:      string
+  source_url:  string | null
+  source_note: string | null
+  claim:       string
+  element_id:  string
+}
+
+export interface SituationSummary {
+  kind:     'verified' | 'fallback'
+  severity: Severity
+  evidence: SummaryEvidence[]
+  closing:  string
+}
+
 export interface ChatMessageResponse {
   user_message:      Message
   assistant_message: Message
   triage:            TriageResult | null
   question:          AnswerQuestion | null
+  summary:           SituationSummary | null
 }
 
 // ── Profile ────────────────────────────────────────────────────────────────
@@ -229,10 +246,11 @@ export interface FeedbackRequest {
 }
 
 export interface GuestEventRequest {
-  type:         "route_drawn" | "mode_changed"
+  type:         "route_drawn" | "mode_changed" | "summary_link_tapped"
   session_id:   string
   mode?:        TravelModeKey   // required for mode_changed; sent with route_drawn
   duration_ms?: number          // mode_changed only: click to route redrawn, 0..120000
+  element_id?:  string          // summary_link_tapped only: 3 digits with an optional dot suffix
 }
 
 export interface RoutesRequest {

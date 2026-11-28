@@ -4,9 +4,11 @@ import { EmergencyCall } from "../../components/EmergencyCall"
 import { FeedbackControl } from "../../components/triage/FeedbackControl"
 import { useAuth } from "../../auth/useAuth"
 import { useState, useRef, useEffect, useCallback } from "react"
-import type { Message, Session, ConversationsCache, TriageResult, TriageUIState, TravelModeKey, AnswerQuestion, AnswerOption, TappedAnswer } from "@shared/types"
+import type { Message, Session, ConversationsCache, TriageResult, TriageUIState, TravelModeKey, AnswerQuestion, AnswerOption, TappedAnswer, SituationSummary } from "@shared/types"
 import { AnswerButtons } from "../../components/chat/AnswerButtons"
 import { TriageCard } from "../../components/triage/TriageCard"
+import { SituationSummaryBlock } from "../../components/triage/SituationSummary"
+import { postSummaryLinkTapped } from "../../lib/guestEvents"
 import { ToolCallProgress } from "../../components/triage/ToolCallProgress"
 import type { GeolocationPermission } from "../../hooks/useGeolocation"
 import { useConfig } from "../../hooks/useConfig"
@@ -88,6 +90,8 @@ export function ChatPanel({
   const [usingFallbackLocation, setUsingFallbackLocation] = useState(false)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [localMessages, setLocalMessages] = useState<Message[]>([])
+  // Ephemeral per-turn summaries keyed by assistant message id; intentionally not persisted across reloads.
+  const [summaries, setSummaries] = useState<Record<string, SituationSummary>>({})
   const [content, setContent] = useState("")
   const [pastConversationsOpen, setPastConversationsOpen] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
@@ -116,6 +120,7 @@ export function ChatPanel({
   const handleNewConversation = () => {
     setActiveSessionId(null)
     setLocalMessages([])
+    setSummaries({})
     setContent("")
     setPastConversationsOpen(false)
     setPendingQuestion(null)
@@ -126,6 +131,7 @@ export function ChatPanel({
   const handleSelectSession = (session: Session) => {
     setActiveSessionId(session.id)
     setLocalMessages(cache?.messages[session.id] ?? [])
+    setSummaries({})
     setPastConversationsOpen(false)
     setPendingQuestion(null)
     setChosenId(null)
@@ -203,6 +209,10 @@ export function ChatPanel({
         cleanedAssistant,
       ])
       setChosenId(null)
+      if (response.summary) {
+        const summary = response.summary
+        setSummaries(prev => ({ ...prev, [response.assistant_message.id]: summary }))
+      }
       if (response.triage) {
         setPendingQuestion(null)
         setProgressStage("analyzing")
@@ -453,6 +463,12 @@ export function ChatPanel({
                         onModeChange={onModeChange}
                         onSelectFacility={onSelectFacility}
                       />
+                      {summaries[msg.id] && (
+                        <SituationSummaryBlock
+                          summary={summaries[msg.id]}
+                          onLinkTap={id => { if (activeSessionId) void postSummaryLinkTapped(activeSessionId, id) }}
+                        />
+                      )}
                       {isGuest && activeSessionId && triage.recommendedFacility && (
                         <FeedbackControl sessionId={activeSessionId} messageId={msg.id} />
                       )}

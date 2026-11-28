@@ -67,6 +67,29 @@ async def _record_slot_event(
         logger.warning("guest_event_failed", extra={"event_type": event_type, "error_type": type(exc).__name__})
 
 
+async def _record_summary_event(
+    actor: object,
+    event_type: str,
+    session_id: str,
+    summary_kind: str | None = None,
+    element_id: str | None = None,
+) -> None:
+    """Best-effort, like _record_slot_event: closed ids only, and a failed write never fails the turn."""
+    if not _is_guest(actor):
+        return
+    try:
+        await run_in_threadpool(
+            guest_store.record_summary_event,  # type: ignore[arg-type]
+            str(actor.id),  # type: ignore[attr-defined]
+            event_type,  # type: ignore[arg-type]
+            session_id,
+            summary_kind,
+            element_id,
+        )
+    except Exception as exc:
+        logger.warning("guest_event_failed", extra={"event_type": event_type, "error_type": type(exc).__name__})
+
+
 @router.get("/sessions")
 async def past_conversations(
     if_none_match: str = Header(default=""),
@@ -231,6 +254,10 @@ async def _run_turn(
     if question:
         await _record_slot_event(current_user, "slot_asked", session_id, question["slot_type"])
 
+    summary = result.get("summary")
+    if summary:
+        await _record_summary_event(current_user, "summary_shown", session_id, summary["kind"], None)
+
     if (
         triage
         and triage["recommended_facility"]
@@ -240,7 +267,7 @@ async def _run_turn(
             log_routing_comparison, body.lat, body.lng, triage["recommended_facility"],
         )
 
-    return _ser({"user_message": user_msg, "assistant_message": assistant_msg, "triage": triage, "question": question})
+    return _ser({"user_message": user_msg, "assistant_message": assistant_msg, "triage": triage, "question": question, "summary": summary})
 
 
 @router.post("/message", response_model=None)

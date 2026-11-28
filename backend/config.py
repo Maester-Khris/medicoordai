@@ -134,6 +134,27 @@ def slot_buttons_enabled() -> bool:
     return os.environ.get("SLOT_BUTTONS_ENABLED", "").strip().lower() in ("1", "true")
 
 
+def situation_summary_enabled() -> bool:
+    return os.environ.get("SITUATION_SUMMARY_ENABLED", "").strip().lower() in ("1", "true")
+
+
+def summary_timeout_seconds() -> float:
+    """Timeout in seconds for the extra situation-summary model call. Defaults to 4.0 so a slow call
+    is dropped before delaying the triage reply; invalid or non-positive values log one warning."""
+    raw = os.environ.get("SUMMARY_TIMEOUT_SECONDS", "").strip()
+    if not raw:
+        return 4.0
+    try:
+        value = float(raw)
+    except ValueError:
+        logger.warning("env_setting_invalid", extra={"setting": "SUMMARY_TIMEOUT_SECONDS", "reason": "not a float"})
+        return 4.0
+    if value <= 0.0:
+        logger.warning("env_setting_invalid", extra={"setting": "SUMMARY_TIMEOUT_SECONDS", "reason": "out of range"})
+        return 4.0
+    return value
+
+
 def load_aware_routing() -> bool:
     """
     Whether facility load counters influence candidate scoring and routing.
