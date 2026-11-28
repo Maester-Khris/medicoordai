@@ -1,7 +1,5 @@
 # Map-first Lookup Layout Implementation Plan (S3b)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** On desktop, a visitor arriving from the landing page address lookup sees the map at full width with the conversation collapsed to a 56 px rail; opening it restores today's two panes.
 
 **Architecture:** `Home.tsx` keeps both panes always mounted and adds one boolean, `chatOpen`, whose initial value comes from one pure function. The collapsed entry point is a small component with a one-callback contract, so the agentic sprint can add a terminal-bar variant behind the same contract without touching `Home`.

@@ -1,7 +1,5 @@
 # T4 Feedback and Funnel Events Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax.
-
 **Goal:** Measure the sprint metric (started chat or lookup that reaches a facility plus a directions or 911 tap), and give the comment box a privacy note.
 
 **Architecture:** Three new event types on the existing `events` table and `POST /events`. The existing guest id identifies lookup visitors; their rows have no `session_id`. Start, recommendation and thumbs are already stored, so nothing new is recorded for them.
@@ -162,6 +160,3 @@ Session source: ChatPanel's header uses `activeSessionId`; BottomSheet gets Mobi
 
 ## Deploy
 Migrations 0006 to 0010 go with the backend (0009 must not run ahead of it). Backend before web app, since the old API rejects the new event types. Rolling back the code leaves 0010 harmless; do not downgrade it, as that deletes the new events. Run the nightly gate after T4 lands.
-
-## Skills that shaped this plan
-writing-plans and test-driven-development (task shape, tests first); clean-architecture (event rules stay in the request model and database checks); pragmatic-programmer and ponytail (reuse the guest id, table, route and unique index; send from two shared components); clean-code (one sender per action).

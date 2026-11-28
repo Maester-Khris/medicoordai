@@ -1,7 +1,5 @@
 # Nearest-first Lookup Results Implementation Plan (S3c)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** On desktop, a lookup arrival shows the 3 nearest facilities with open popups (radius 2 -> 5 -> 10 km until at least 3 are found), nearby-based type chip counts, and a pin labelled "Near <label>"; "Show more nearby" returns to today's 10 km view.
 
 **Architecture:** One pure module, `lib/nearestFirst.ts`, holds every decision (selection, widening, counts, label parsing). `MapPanel` composes it over the single existing `/facilities/nearby` response; `FacilityMarkerLayer` gains an optional `openIds` prop; `NearestSummary` is a small presentational component. No backend change.

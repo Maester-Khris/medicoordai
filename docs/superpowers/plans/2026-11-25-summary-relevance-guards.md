@@ -1,7 +1,5 @@
 # Summary Relevance Guards Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Stop the situation summary from showing negated, history-only, over-reaching or wrong-parent citations, without touching triage, the shared matcher, the data file, element IDs, the API contract or the UI.
 
 **Architecture:** One new pure module (`summary_relevance.py`) refines the verified pairs between `verify` and render. `candidates_for` gets a whole-word guard of its own. The extract prompt gets two rules. The render step cleans one label. `verify` and its failed-check list are untouched.
@@ -84,7 +82,7 @@ Rules (exact): tokenise the quote with `re.findall(r"[a-z0-9]+", text.lower().re
 
 - [ ] **Step 1: Announce** the re-run (about 300 provider calls, Groq free tier, detached) and wait for the user's go.
 - [ ] **Step 2: Run** the 54 vignettes with the guards on into `after-guards/` with `--seed 11 --spot-name spot_check_fresh_20.json` (pydev, Doppler eval config, `nohup` wrapper with a `[DONE rc=…]` marker; check with `pgrep` and the results file after launch and every 5 minutes). If `RateLimitError` returns at once, stop and report.
-- [ ] **Step 3: Gemini review** of the fresh 20 with the same rubric and prompt builder used on 2026-11-25 (scratchpad `spotcheck_prompt.md` generator), `agy --model gemini-4-argon-high --print`, report to `after-guards/spot_check_gemini_report.md`; then the user reviews the same file.
+- [ ] **Step 3: Second review** of the fresh 20 with the same rubric and prompt builder used on 2026-11-25 (scratchpad `spotcheck_prompt.md` generator), report saved under `after-guards/`; then the user reviews the same file.
 - [ ] **Step 4: Apply the bars** (user-approved): zero negation or history pairs and zero wrong-parent pairs in the fresh 20; at least half of the indicator pairs still shown rated AGREE; verify rate and no-candidate share reported with no target. Report the table against the earlier run (verify 9/25 original, 11/25 lay).
 - [ ] **Step 5: Re-run** the invariance test (in the backend suite) and the 7-sentinel nightly gate with the flag on (announced; `gate.sh` from the scratchpad of the 2026-11-25 session, recreate if gone). Expected: PASS, 7 of 7.
 - [ ] **Step 6: Report** to the user. Changelog items for the user to add: the known limits (shared-word indicators such as "rash", downgraded citations lose their page link), the unfixed substring bug in the shared matcher (root fix deferred), citation precision/recall still deferred.

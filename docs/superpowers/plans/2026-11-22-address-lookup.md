@@ -1,7 +1,5 @@
 # Address Lookup Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** A visitor, logged in or not, types an address on the landing page and the map opens centred there with the nearby facilities.
 
 **Architecture:** One public route `POST /geocode` turns text into `{lat, lng, label}` (cache, per-IP limit, global daily cap, Geoapify forward geocode). The webapp passes the result to `/app` as `?lat&lng`, which `useAnchor` takes as its initial manual pin; the map's existing nearby search does the rest. Counters go to a new session-less `lookup_events` table.
@@ -34,8 +32,6 @@
 - Create `backend/services/geocode.py`, `backend/services/lookup_events.py`, `backend/routers/geocode.py`, `migrations/postgres/versions/20261123_0006_lookup_events.py`
 - Modify `backend/services/rate_limit.py`, `backend/config.py`, `backend/models.py`, `backend/main.py`, `shared/types.ts`, `docs/API.md`, `webapp/src/lib/config.ts`, `webapp/src/hooks/useAnchor.ts`, `webapp/src/components/map/MapPanel.tsx`, `webapp/src/App.tsx`, `webapp/src/pages/LandingPage.tsx`
 - Create `webapp/src/lib/lookupAnchor.ts`, `webapp/src/lib/geocode.ts`, `webapp/src/hooks/useGeocode.ts`, `webapp/src/components/landing/LookupBox.tsx` (each with a `.test.ts(x)` beside it)
-
-Suggested executors (budget-router): Tasks 2-5 backend and 6-7 frontend are agy candidates once their tests are committed; Task 1 and the final review stay with Claude. Decide per task when reached.
 
 ---
 

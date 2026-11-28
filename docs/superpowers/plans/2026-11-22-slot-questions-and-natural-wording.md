@@ -1,7 +1,5 @@
 # Slot Questions and Natural Wording Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** One focused question per turn, a yes/no/not sure question answerable by one tap, no change to how severity is decided.
 
 **Architecture:** The model may call a second tool `ask_slot(slot_type)` alongside its question text. Code validates the slot against a closed table and attaches `question` (options with canned texts) to the chat response. A tap comes back as the canned text plus `answer`, is validated against the same table, and then travels as ordinary text. Two server-side events measure the tap rate. A `natural` prompt style, behind a flag, enforces one question per turn.
@@ -38,8 +36,6 @@
 
 Merge note: the lookup plan also edits `shared/types.ts`, `models.py`, `config.py` and `docs/API.md` and adds a migration. Work in separate worktrees and merge one after the other; conflicts are additive.
 
-Suggested executors (budget-router): Tasks 2-7 are agy candidates (Gemini 4 Hydrogen, high) once their tests are committed on a `tmp/agy-*` branch; Tasks 1 and 3's spike, and the final review, stay with Claude.
-
 ---
 
 ### Task 1: Contract, flags, API doc
@@ -72,7 +68,7 @@ Suggested executors (budget-router): Tasks 2-7 are agy candidates (Gemini 4 Hydr
 
 **Interfaces — Consumes:** Task 1 flags, Task 2 `build_question`, `has_single_question`. **Produces:** `ASK_SLOT: ToolDefinition` (one parameter `slot_type`, enum from `ACTIVE_SLOT_TYPES`); the tool list sent to the model includes `ASK_SLOT` only when `slot_buttons_enabled()`; the follow-up result dict from `_followup` gains `"question": dict | None`.
 
-- [ ] **Step 1 (spike, Claude, announce first):** write the throwaway script that sends one fixed prompt per configured provider (Groq, Anthropic, OpenAI-compatible) with `ASK_SLOT` available and prints, per provider, whether the reply contained both text and an `ask_slot` call. Run it once per provider and record the outcome in the task summary. A provider that cannot do both is treated as typed-only; if none can, stop and return to the user.
+- [ ] **Step 1 (spike, announce first):** write the throwaway script that sends one fixed prompt per configured provider (Groq, Anthropic, OpenAI-compatible) with `ASK_SLOT` available and prints, per provider, whether the reply contained both text and an `ask_slot` call. Run it once per provider and record the outcome in the task summary. A provider that cannot do both is treated as typed-only; if none can, stop and return to the user.
 - [ ] **Step 2: Failing tests** (fake client returning scripted `LLMResponse`): text `"Does it hurt when you breathe in?"` plus `ask_slot("yes_no_unsure")` gives a follow-up with `question` equal to `build_question(...)`; two `?` gives `question=None`; unknown slot, reserved slot, and empty text each give a typed follow-up with `question=None` (empty text uses the existing generic fallback line); `ask_slot` plus `triage_response` in one turn returns the triage result; flag off: the tool list passed to the client equals today's `ALL_TOOLS` and an `ask_slot` call is ignored as typed; past the cap, `question=None`; `ask_slot` is never logged as `unexpected_tool_call`.
 - [ ] **Step 3:** Run `cd backend && pytest tests/llm/test_ask_slot.py tests/llm -q`; expect the new tests to fail and the rest to pass.
 - [ ] **Step 4:** Implement the tool and the branch in `_run`, with `triage_response` precedence unchanged.
@@ -125,5 +121,5 @@ Suggested executors (budget-router): Tasks 2-7 are agy candidates (Gemini 4 Hydr
 
 ### Task 8: Close-out (outside this plan's code)
 - [ ] Run `graphify update .`, the full backend suite and `npx tsc -b`; report failures by name.
-- [ ] The T1b run (natural vs legacy on the 27 vignettes, lay set; about $0.20 to $0.50 on Ollama Cloud for lay only) is a separate announced CLI job, resumable from its checkpoint; Haiku simulator use depends on the remaining Claude budget.
+- [ ] The T1b run (natural vs legacy on the 27 vignettes, lay set; about $0.20 to $0.50 on Ollama Cloud for lay only) is a separate announced CLI job, resumable from its checkpoint; simulator use depends on the remaining budget.
 - [ ] T2b (button UI) gets its own spec-backed plan after the contract merges.

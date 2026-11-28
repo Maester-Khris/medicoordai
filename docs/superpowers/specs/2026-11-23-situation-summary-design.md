@@ -130,8 +130,5 @@ A pure module `services/situation_summary.py` holds the checks and the renderer;
 - Types in `shared/types.ts` before the route's code; Pydantic for bodies; type hints throughout; `docs/API.md` updated.
 - No paid or provider calls without announcing first. No Supabase. No secret names in public text.
 
-## Skills that informed this
-clean-architecture (pure checks behind an injected call), clean-code (small named checks, one wording module), pragmatic-programmer (design by contract on the output; tracer slice first: one verified pair end to end), release-it (timeout, breaker, flag as release switch, fallback instead of failure).
-
 ## Left to the builder
 Exact prompt wording; the quote-to-original offset mapping; the default `max_tokens` after measuring; where the webapp component sits in the chat panel and its layout; exact fixed strings (reviewed by the user); the script's page-matching rule for indicator wording that spans lines.

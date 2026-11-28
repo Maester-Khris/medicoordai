@@ -1,7 +1,5 @@
 # Tap-to-answer slots (pain, duration, onset) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Let a patient answer the model's how-bad, how-long and when-did-it-start questions with one tap, on every provider, without changing severity logic.
 
 **Architecture:** One closed table in `services/slots.py` owns option ids, labels and canned texts and feeds the tool enum, tap validation and the response. A pure classifier in the same module is the deterministic fallback when the model makes no usable `ask_slot` call. The webapp renders one shared button group in both chat shells and sends the tap as ordinary text plus `answer`.
@@ -30,7 +28,7 @@
 | 5 | Webapp: transport, button group, desktop and mobile shells | 5, 6, 7 |
 | 6 | Rollout and measurement notes | 8 |
 
-Task 9 (live acceptance run) makes no commit. Inside a grouped commit the tasks still run one at a time, each with its own red-green cycle and review; only the commit is shared. Execution: one task is sent to Gemini through `claude-agy-orch` (model Gemini 4 Argon, effort medium), Claude writes the tests first and reviews the diff, then the next task starts. The loop stops and reports at every sensitive step, paid run (Task 9), commit message approval, migration against a real database, or anything that needs a decision.
+Task 9 (live acceptance run) makes no commit. Inside a grouped commit the tasks still run one at a time, each with its own red-green cycle and review; only the commit is shared. Execution: tests are written first and each diff is reviewed before the next task starts. The loop stops and reports at every sensitive step, paid run (Task 9), commit message approval, migration against a real database, or anything that needs a decision.
 
 ## Review Focus
 Inputs the spec implies that no task would test unprompted, most likely first:
@@ -154,4 +152,3 @@ Not a code task; the output goes under `artifacts/`, which is gitignored.
 ## Self-review
 - Spec coverage: section 1 -> Task 1; 2 -> Task 3; 3 and 6 -> Task 4; 4 -> Task 1; 5 -> Task 2; 7 -> Tasks 5 to 7; 8 -> Tasks 8 and 9; 9 -> Task 9. Open decisions are the user's and gate Tasks 1 and 3.
 - Names used across tasks: `classify_question`, `_slot_turn` (three-value return from Task 4 on), `AnswerButtons`, `answerSlot`, `pendingQuestion`, `sendMessage(..., answer?)`.
-- Executor per task is decided later; suggested split: Tasks 3 and 5 are code still to be written (candidates for the agy path, tests first by Claude, Opus-medium diff review); Tasks 0, 1, 2, 4 touch committed or uncommitted existing code (Claude).

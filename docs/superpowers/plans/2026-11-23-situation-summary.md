@@ -1,7 +1,5 @@
 # Situation Summary with Sources Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** After a triage classification is final, show a cited block ("what we understood from what you shared") built only from code-verified fields, behind a flag that is off at deploy.
 
 **Architecture:** One extra JSON-only model call (no tools) on the final triage turn proposes quote and element-ID pairs. Pure functions verify every field against the conversation, the closed set of CTAS elements, the decided severity and the red-flag floor. The backend renders all text from verified data through fixed templates; any failed check yields a fixed fallback line. Quote and source come first, the claim sentence follows (cite, then claim).

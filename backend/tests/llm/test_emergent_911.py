@@ -46,3 +46,25 @@ def test_an_emergent_reply_that_already_says_911_is_unchanged():
 def test_other_severities_are_unchanged(severity):
     reply = "Please book a visit with your doctor."
     assert _respond(_agent(severity, reply))["response"] == reply
+
+
+@pytest.mark.parametrize("reply", [
+    "Please go to the emergency department at 3911 Finch Avenue now.",
+    "Your reference is 29110, please wait at home today.",
+])
+def test_911_inside_another_number_is_not_a_911_instruction(reply):
+    assert _respond(_agent("emergent", reply))["response"] == f"{EMERGENT_OPENER} {reply}"
+
+
+def test_211_inside_an_address_does_not_count_as_a_211_line():
+    reply = "Go to Test General Hospital at 2111 Finch Avenue W, and call 911."
+    assert _respond(_agent("emergent", reply))["response"] == reply
+
+
+@pytest.mark.parametrize("reply", [
+    "Visit 211ontario.ca for help, or call 911.",
+    "See www.211ontario.ca, or call 911.",
+    "The clinic is 1.911 km away, go now.",
+])
+def test_a_211_web_address_counts_as_211_and_a_decimal_is_not_911(reply):
+    assert _respond(_agent("emergent", reply))["response"] == f"{EMERGENT_OPENER} {reply}"

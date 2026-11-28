@@ -1,7 +1,5 @@
 # Summary Indicator Evidence Rules (step 4) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:executing-plans (recommended here) or superpowers:subagent-driven-development, task by task.
-
 **Status:** approved by the owner on 2026-11-26, plan and rule table as written.
 
 **Goal:** show an indicator only when the quoted words meet a written rule for that indicator.
@@ -11,8 +9,6 @@
 **Tech Stack:** Python 3.11, pytest, standard library only. No model call, no new dependency.
 
 **Spec:** `docs/superpowers/specs/2026-11-25-summary-relevance-guards-design.md` (with its 2026-11-26 amendment).
-
-**Skills that shaped it:** clean-architecture (rules are pure, no I/O, called by the guard); pragmatic-programmer (one table is the only place a rule lives; an empty table turns indicators off); clean-code (one public function, named constants); test-driven-development (tests first).
 
 ## Will not change
 Prompt (the old one stays), complaint selection, `symptom_triage_data.json`, the shared matcher, element ids, severity and triage, API, events, UI, flag default (`SITUATION_SUMMARY_ENABLED` stays off), complaint pairs. No second model call.

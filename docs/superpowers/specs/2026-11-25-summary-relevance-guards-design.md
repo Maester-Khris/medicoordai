@@ -3,7 +3,7 @@
 Status: draft for approval, 2026-11-25. Builds on `2026-11-23-situation-summary-design.md`. Lives on `tmp/agy-summary-r2`, summary code only, flag `SITUATION_SUMMARY_ENABLED` stays off at deploy.
 
 ## Intent and why
-The 20-pair human/Gemini spot check (2026-11-25) rated 10 pairs AGREE, 4 WEAK, 6 DISAGREE. Complaint-level pairs were fine (10 of 12 AGREE); indicator-level pairs were not (0 of 8 AGREE). The deterministic checks only prove a quote is real and an ID is valid, so they cannot catch a real quote paired with the wrong element. Trust is the product, so the block must not show a pairing the patient could read as wrong or alarming.
+The 20-pair model-assisted spot check (2026-11-25) rated 10 pairs AGREE, 4 WEAK, 6 DISAGREE. Complaint-level pairs were fine (10 of 12 AGREE); indicator-level pairs were not (0 of 8 AGREE). The deterministic checks only prove a quote is real and an ID is valid, so they cannot catch a real quote paired with the wrong element. Trust is the product, so the block must not show a pairing the patient could read as wrong or alarming.
 
 Causes seen: (1) negated or past-history quotes matched to a positive element (pairs 7, 10); (2) the model is offered one complaint's indicators and cites severe ones on weak words (pairs 3, 6, 11, 12, 16, 20); (3) the shared matcher is a raw substring test, so "crash" matched "rash" and offered Rash's elements (pair 18); (4) a raw label artifact, "1 Shock" (pair 16).
 
@@ -30,11 +30,11 @@ The existing system is not modified: no edits to `StaticLookupProvider`, `sympto
 ## Known limits (recorded, to go in the changelog)
 Lexical overlap is crude: "itchy rash with red spots" still passes as "Petechial rash" because the word rash is shared (pair 5). Lay wording for an indicator with no shared word is downgraded to the complaint, which is safe but unlinked. The shared matcher still has the substring bug for triage; only the summary is guarded.
 
-## Tests first (written by Claude, forged inputs, no model)
+## Tests first (forged inputs, no model)
 One test per pair class from the spot check, using the real quotes: pairs 7 and 10 (dropped), 3, 6, 12, 16, 18 and 20 (downgraded or no candidate), a pair that must survive (pair 8 "throwing up" on the Vomiting complaint, and an indicator whose wording the quote shares), pair 5 recorded as a known miss, duplicates and the 3-pair cap, "no pairs remain gives no block", `candidates_for("…car crash…")` is empty and `candidates_for("skin rash")` is not, label cleanup of "1 Shock", the wording fingerprint unchanged, and the existing summary suites unchanged.
 
 ## Proof (all live runs announced first; Groq free tier)
-Re-run the 54 vignettes (about 300 provider calls). Draw a fresh 20-pair sample with a new seed (the old 20 are known). Review it with Gemini under the same rubric, then the user. Proposed bars, my proposal to be confirmed: zero negation or history pairs and zero wrong-parent pairs in the fresh 20; at least half of the indicator pairs still shown rated AGREE; verify rate and no-candidate share reported, no hard target; invariance test and the 7-sentinel nightly gate re-run and still pass.
+Re-run the 54 vignettes (about 300 provider calls). Draw a fresh 20-pair sample with a new seed (the old 20 are known). Give it a second review under the same rubric, then the user reviews it. Proposed bars, my proposal to be confirmed: zero negation or history pairs and zero wrong-parent pairs in the fresh 20; at least half of the indicator pairs still shown rated AGREE; verify rate and no-candidate share reported, no hard target; invariance test and the 7-sentinel nightly gate re-run and still pass.
 
 ## Left to the builder
 Exact cue lists and stop words; helper names; whether the candidate guard reads aliases from the data file or a small accessor in `ctas_elements.py`.
