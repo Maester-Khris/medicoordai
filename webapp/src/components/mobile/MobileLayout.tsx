@@ -1,5 +1,5 @@
 // webapp/src/components/mobile/MobileLayout.tsx
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useConfig } from "../../hooks/useConfig"
 import { FALLBACK_NOTICE, requestLocation, resolveDemoCoords } from "../../lib/demoLocation"
 import type {
@@ -93,7 +93,15 @@ export function MobileLayout({
   const [sheetState, setSheetState] = useState<SheetState>('peek')
   const geometry = useSheetGeometry()
   const [highlightRequest, setHighlightRequest] = useState<HighlightRequest | null>(null)
+  const [nearestPlaceIds, setNearestPlaceIds] = useState<string[] | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
+
+  // While the map's nearest view is active, the list shows only those facilities in the same distance order.
+  const listedFacilities = useMemo(() => {
+    if (nearestPlaceIds === null) return facilities
+    const byId = new Map(facilities.filter(f => f.id != null).map(f => [f.id as string, f]))
+    return nearestPlaceIds.flatMap(id => byId.get(id) ?? [])
+  }, [facilities, nearestPlaceIds])
 
   // Mode derived from triage state
   const mode = triage.active ? 'recommendation' : 'browse'
@@ -281,6 +289,7 @@ export function MobileLayout({
           highlightRequest={highlightRequest}
           bottomInset={heights.peek}
           showLegend={geometry.free - heights.peek >= LEGEND_MIN_MAP_HEIGHT}
+          onNearestPlaces={setNearestPlaceIds}
         />
       </div>
 
@@ -309,7 +318,8 @@ export function MobileLayout({
         ) : null}
         listSlot={(
           <FacilityList
-            facilities={facilities}
+            facilities={listedFacilities}
+            keepOrder={nearestPlaceIds !== null}
             loading={facilitiesLoading}
             origin={lookupAnchor ?? geo.coords ?? config.downtown_fallback}
             originIsFallback={lookupAnchor === null && geo.coords === null}

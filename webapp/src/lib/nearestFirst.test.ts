@@ -4,7 +4,6 @@ import {
   NEAREST_LIMIT,
   NEAREST_LIMIT_STEPS,
   RADIUS_STEPS_M,
-  countByCategory,
   nextNearestLimit,
   readPinLabel,
   selectNearest,
@@ -124,21 +123,6 @@ describe('selectNearest', () => {
     const results = [facility('b', 200), facility('a', 100)]
     selectNearest(results, 'all')
     expect(ids(results)).toEqual(['b', 'a'])
-  })
-})
-
-describe('countByCategory', () => {
-  it('counts the nearby set per type and in total', () => {
-    const results = [
-      facility('1', 1, 'hospital'), facility('2', 2, 'hospital'),
-      facility('3', 3, 'ambulatory'),
-      facility('4', 4, 'residential'), facility('5', 5, 'residential'), facility('6', 6, 'residential'),
-    ]
-    expect(countByCategory(results)).toEqual({ all: 6, hospital: 2, ambulatory: 1, residential: 3 })
-  })
-
-  it('returns zeros for an empty list', () => {
-    expect(countByCategory([])).toEqual({ all: 0, hospital: 0, ambulatory: 0, residential: 0 })
   })
 })
 

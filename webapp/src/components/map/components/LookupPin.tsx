@@ -16,9 +16,19 @@ interface LookupPinProps {
 export function LookupPin({ lat, lng, label }: LookupPinProps) {
   const position: LatLngTuple = [lat, lng]
   return (
-    <Marker position={position} icon={lookupPinIcon}>
+    // Without its own click listener Leaflet hands the tap to the map, which would replace the pin and leave the view.
+    <Marker position={position} icon={lookupPinIcon} eventHandlers={{ click: () => {} }}>
       <Tooltip permanent direction="bottom" offset={[0, 2]} className="proximity-pin-tooltip">
-        <span style={{ fontSize: 12, fontWeight: 700, color: '#0A1D27', display: 'block', maxWidth: 220, whiteSpace: 'normal' }}>
+        {/* max-content stops Leaflet's tooltip box from squeezing the label to one word per line; wraps past 220px. */}
+        <span style={{
+          fontSize: 12,
+          fontWeight: 700,
+          color: '#0A1D27',
+          display: 'block',
+          width: 'max-content',
+          maxWidth: 220,
+          whiteSpace: 'normal',
+        }}>
           {label ? `Near ${label}` : 'Searched location'}
         </span>
       </Tooltip>

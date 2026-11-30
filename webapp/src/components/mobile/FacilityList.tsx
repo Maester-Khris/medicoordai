@@ -12,6 +12,8 @@ interface FacilityListProps {
   loading: boolean
   origin: LatLng
   originIsFallback: boolean
+  /** The caller already ordered the list to match the map; show distances without re-sorting. */
+  keepOrder?: boolean
   onShowOnMap: (facilityId: string) => void
   onDirections: (name: string, lat: number, lng: number) => boolean
 }
@@ -91,7 +93,7 @@ const Row = memo(function Row({ facility, km, expanded, onToggle, onShowOnMap, o
   )
 })
 
-export function FacilityList({ facilities, loading, origin, originIsFallback, onShowOnMap, onDirections }: FacilityListProps) {
+export function FacilityList({ facilities, loading, origin, originIsFallback, keepOrder = false, onShowOnMap, onDirections }: FacilityListProps) {
   const [count, setCount] = useState(PAGE_SIZE)
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
   const sentinelRef = useRef<HTMLLIElement>(null)
@@ -99,7 +101,12 @@ export function FacilityList({ facilities, loading, origin, originIsFallback, on
   // Sort once per list or origin (rounded so a jittering GPS fix does not re-sort every render).
   const lat = Math.round(origin.lat * 1000) / 1000
   const lng = Math.round(origin.lng * 1000) / 1000
-  const sorted = useMemo(() => sortByDistance(facilities, { lat, lng }), [facilities, lat, lng])
+  const sorted = useMemo(() => {
+    const byDistance = sortByDistance(facilities, { lat, lng })
+    if (!keepOrder) return byDistance
+    const kmOf = new Map(byDistance.map(({ item, km }) => [item, km]))
+    return facilities.map(item => ({ item, km: kmOf.get(item) ?? NaN }))
+  }, [facilities, lat, lng, keepOrder])
 
   useEffect(() => { setCount(PAGE_SIZE) }, [lat, lng])
 

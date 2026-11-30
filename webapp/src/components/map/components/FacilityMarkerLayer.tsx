@@ -3,7 +3,8 @@ import { Marker, Popup } from 'react-leaflet'
 import { useEffect, useRef } from 'react'
 import type { MutableRefObject, ReactNode } from 'react'
 import type { Facility, FacilityCandidate } from '../../../../../shared/types'
-import { getFacilityIcon } from '../config/icons'
+import { getFacilityIcon, withCountBadge } from '../config/icons'
+import { groupByLocation } from '../../../lib/groupByLocation'
 import { UnifiedFacilityPopup } from './UnifiedFacilityPopup'
 import { useMapContext } from '../context/MapContext'
 import { closeUnlessHovered } from '../../../lib/hoverPopup'
@@ -13,9 +14,16 @@ interface FacilityMarkerLayerProps {
   triageCandidates:    FacilityCandidate[]
   pinnedIdRef:         MutableRefObject<string | null>
   distanceMap?:        Map<string, number>
-  /** Ids whose popup opens on arrival and stays open (the nearest places of a lookup). */
+  /** Ids whose popup opens on arrival (the nearest place of a lookup). */
   openIds?:            ReadonlySet<string>
+  /** Pixels covered at the top (controls) and bottom (sheet, buttons) that a popup must stay clear of. */
+  popupPadding?:       { top: number; bottom: number }
 }
+
+// Several places in one popup scroll inside this height.
+const GROUP_POPUP_MAX_HEIGHT = 240
+// Long enough for the map fit that follows a change to finish moving.
+const SETTLE_MS = 700
 
 interface MarkerHandlers {
   mouseover(e: L.LeafletMouseEvent): void
@@ -29,16 +37,35 @@ interface OpenableMarkerProps {
   icon:          L.DivIcon
   eventHandlers: MarkerHandlers
   openOnMount:   boolean
+  /** Changes with the set of drawn places, when the map refits and the open popup must be brought back into view. */
+  settleKey:     string
+  popupPadding:  { top: number; bottom: number }
   children:      ReactNode
 }
 
-// A marker whose popup opens once on mount and does not close when the map is clicked or another popup opens,
-// so several can be open at the same time. Other markers keep the normal single-popup behaviour.
-function OpenableMarker({ position, icon, eventHandlers, openOnMount, children }: OpenableMarkerProps) {
+// A marker whose popup opens on arrival. It behaves like any other popup afterwards: one open at a time.
+function OpenableMarker({ position, icon, eventHandlers, openOnMount, settleKey, popupPadding, children }: OpenableMarkerProps) {
   const markerRef = useRef<L.Marker>(null)
+  // react-leaflet reads popup options only when the popup is created; the controls grow after that.
+  const { top, bottom } = popupPadding
+  useEffect(() => {
+    const options = markerRef.current?.getPopup?.()?.options
+    if (options) Object.assign(options, { autoPanPaddingTopLeft: [10, top], autoPanPaddingBottomRight: [10, bottom] })
+  }, [top, bottom])
   useEffect(() => {
     if (openOnMount) markerRef.current?.openPopup()
   }, [openOnMount])
+  useEffect(() => {
+    if (!openOnMount) return
+    const timer = setTimeout(() => {
+      const popup = markerRef.current?.getPopup?.()
+      if (!popup?.isOpen()) return
+      // Leaflet 1.9.4 skips the first pan request after one it made itself; clear that so update() pans into view.
+      Object.assign(popup, { _autopanning: false })
+      popup.update()
+    }, SETTLE_MS)
+    return () => clearTimeout(timer)
+  }, [openOnMount, settleKey])
   return (
     <Marker ref={markerRef} position={position} icon={icon} eventHandlers={eventHandlers}>
       {children}
@@ -46,12 +73,29 @@ function OpenableMarker({ position, icon, eventHandlers, openOnMount, children }
   )
 }
 
-export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pinnedIdRef, distanceMap, openIds }: FacilityMarkerLayerProps) {
+function GroupContent({ children, count }: { children: ReactNode; count: number }) {
+  if (count === 1) return <>{children}</>
+  return (
+    <>
+      <p style={{ fontSize: 11, fontWeight: 700, color: '#3D3A35', margin: '0 0 6px' }}>{`${count} places at this location`}</p>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>{children}</div>
+    </>
+  )
+}
+
+// Mixed types get the neutral marker, so one type's colour never stands for all of them.
+function groupIcon<T extends { category: string }>(group: T[], iconFor: (place: T) => L.DivIcon, lead: T): L.DivIcon {
+  if (group.length === 1) return iconFor(lead)
+  const mixed = group.some(place => place.category !== lead.category)
+  return withCountBadge(iconFor(mixed ? { ...lead, category: 'mixed' } : lead), group.length)
+}
+
+export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pinnedIdRef, distanceMap, openIds, popupPadding = { top: 0, bottom: 0 } }: FacilityMarkerLayerProps) {
   const { activeTriage, recommendedId, isMobile } = useMapContext()
   // Pending hover closes by marker id, so returning to a marker keeps its popup open.
   const closing = useRef(new Map<string, () => void>())
 
-  const facilityHandlers = (id: string) => ({
+  const facilityHandlers = ([id, ...others]: string[]) => ({
     mouseover(e: L.LeafletMouseEvent) {
       closing.current.get(id)?.()
       if (!isMobile) {
@@ -60,7 +104,7 @@ export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pin
       }
     },
     mouseout(e: L.LeafletMouseEvent) {
-      if (isMobile || openIds?.has(id)) return
+      if (isMobile || [id, ...others].some(each => openIds?.has(each))) return
       closing.current.get(id)?.()
       closing.current.set(id, closeUnlessHovered(e.target, () => pinnedIdRef.current === id))
     },
@@ -72,62 +116,89 @@ export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pin
     },
   })
 
+  const panProps = {
+    autoPan: true,
+    autoPanPaddingTopLeft: [10, popupPadding.top] as [number, number],
+    autoPanPaddingBottomRight: [10, popupPadding.bottom] as [number, number],
+  }
+  const sizeProps = (count: number) => (count > 1 ? { maxHeight: GROUP_POPUP_MAX_HEIGHT } : {})
+
   if (activeTriage.active) {
     return (
       <>
-        {triageCandidates.map(facility => (
-          <Marker
-            key={facility.id ?? facility.name}
-            position={[facility.lat, facility.lng]}
-            icon={getFacilityIcon(facility, recommendedId, true)}
-            eventHandlers={facilityHandlers(facility.id ?? facility.name)}
-          >
-            <Popup>
-              <UnifiedFacilityPopup
-                name={facility.name}
-                category={facility.category}
-                address={facility.address}
-                lat={facility.lat}
-                lng={facility.lng}
-                sessionId={activeTriage.sessionId}
-                distanceKm={facility.distanceKm}
-              />
-            </Popup>
-          </Marker>
-        ))}
+        {groupByLocation(triageCandidates).map(group => {
+          // The recommended place keeps its marker even when it shares a building.
+          const lead = group.find(f => f.id === recommendedId) ?? group[0]
+          const id = lead.id ?? lead.name
+          return (
+            <Marker
+              key={id}
+              position={[lead.lat, lead.lng]}
+              icon={groupIcon(group, f => getFacilityIcon(f, recommendedId, true), lead)}
+              eventHandlers={facilityHandlers([id])}
+            >
+              <Popup {...panProps} {...sizeProps(group.length)}>
+                <GroupContent count={group.length}>
+                  {group.map(facility => (
+                    <UnifiedFacilityPopup
+                      key={facility.id ?? facility.name}
+                      name={facility.name}
+                      category={facility.category}
+                      address={facility.address}
+                      lat={facility.lat}
+                      lng={facility.lng}
+                      sessionId={activeTriage.sessionId}
+                      distanceKm={facility.distanceKm}
+                    />
+                  ))}
+                </GroupContent>
+              </Popup>
+            </Marker>
+          )
+        })}
       </>
     )
   }
 
+  // A new set of places or taller controls refit the map, so the open popup has to be brought back into view.
+  const settleKey = `${displayedFacilities.map(f => f.id ?? f.name).join(',')}:${popupPadding.top}:${popupPadding.bottom}`
+
   return (
     <>
-      {displayedFacilities.map(facility => {
-        const id = facility.id ?? facility.name
-        const isOpen = openIds?.has(id) ?? false
-        const popupProps = isOpen ? { autoClose: false, closeOnClick: false, autoPan: false } : {}
+      {groupByLocation(displayedFacilities).map(group => {
+        const lead = group[0]
+        const ids = group.map(f => f.id ?? f.name)
+        const isOpen = ids.some(id => openIds?.has(id))
         return (
           <OpenableMarker
-            key={`${id}:${isOpen}`}
-            position={[facility.lat, facility.lng]}
-            icon={getFacilityIcon(facility, null, false)}
-            eventHandlers={facilityHandlers(id)}
+            key={`${ids.join('+')}:${isOpen}`}
+            position={[lead.lat, lead.lng]}
+            icon={groupIcon(group, f => getFacilityIcon(f, null, false), lead)}
+            eventHandlers={facilityHandlers(ids)}
             openOnMount={isOpen}
+            settleKey={settleKey}
+            popupPadding={popupPadding}
           >
-            <Popup {...popupProps}>
-              <UnifiedFacilityPopup
-                name={facility.name}
-                category={facility.category}
-                address={facility.address}
-                lat={facility.lat}
-                lng={facility.lng}
-                sessionId={activeTriage.sessionId}
-                phone={facility.phone}
-                weekday_hours={facility.weekday_hours}
-                wait_minutes={facility.wait_minutes}
-                raw_wait={facility.raw_wait}
-                predicted={facility.predicted}
-                distanceKm={facility.id ? distanceMap?.get(facility.id) : undefined}
-              />
+            <Popup {...panProps} {...sizeProps(group.length)}>
+              <GroupContent count={group.length}>
+                {group.map(facility => (
+                  <UnifiedFacilityPopup
+                    key={facility.id ?? facility.name}
+                    name={facility.name}
+                    category={facility.category}
+                    address={facility.address}
+                    lat={facility.lat}
+                    lng={facility.lng}
+                    sessionId={activeTriage.sessionId}
+                    phone={facility.phone}
+                    weekday_hours={facility.weekday_hours}
+                    wait_minutes={facility.wait_minutes}
+                    raw_wait={facility.raw_wait}
+                    predicted={facility.predicted}
+                    distanceKm={facility.id ? distanceMap?.get(facility.id) : undefined}
+                  />
+                ))}
+              </GroupContent>
             </Popup>
           </OpenableMarker>
         )

@@ -69,3 +69,19 @@ Pin icon artwork, popup placement offsets so three open popups do not overlap at
 - **clean-code:** small named functions, one decision each (`selectNearest`, `countByCategory`, `readPinLabel`); named constants for 3 and the radius steps.
 - **frontend-design:** details visible without interaction, a summary line that says plainly what is shown and why, a single clear escape ("Show more nearby"), existing visual language.
 - **test-driven-development:** pure functions and components are specified by failing tests first (plan Step 1).
+
+## Revision 2026-11-29: counts that match the map, all screen sizes
+
+Decided by the owner after a visual check. Where this section differs from the text above, this section wins.
+
+- **Chips:** in a lookup visit only the selected chip has a number: the places drawn on the map. No number while loading. This replaces the counts of the whole nearby set. Visits without a lookup keep their totals.
+- **Choosing a type** shows the nearest places of that type. The nearby request carries the type, so the API's 50-row limit applies within it.
+- **Labels:** the distance dropdown is hidden in the nearest view; the desktop top-right label reads "N OF M SHOWN". A summary for one type names it. A capped result is "50 nearest within 10 km", never "all".
+- **Empty results:** when the hours or wait filters, or the row limit, may have removed places, the summary says "No matching places" and does not claim none exist. With nothing shown there is no "Show more" button. An empty type stays empty after leaving the nearest view.
+- **Small screens (1023 px and below):** the nearest view applies here too (this reverses the mobile non-goal). The Facilities tab lists the same places in the same order.
+- **Popups, every width:** only the nearest popup opens on arrival and one is open at a time (replaces the open-popups design above). The map fit and popup pan stay clear of the controls, screen edges, legend and bottom panel. 5 and 10 places refit without zooming in.
+- **Shared locations, all maps:** places with identical coordinates are one marker with their number; its popup lists them all. Mixed types use the neutral marker. Chips and lists still count places.
+- **Search pin:** tapping it does nothing, so the view stays. Summaries name the type ("3 nearest hospitals").
+- **Open:** the popup can cover the search label when the nearest place lies below the pin.
+- **Known limit:** the hours and wait filters run after the 50-row limit; fixing that needs a backend change.
+

@@ -3,6 +3,8 @@ import type { CategoryFilter } from '../components/map/config/categories'
 
 /** How many places a lookup arrival shows initially, each with its popup open. */
 export const NEAREST_LIMIT = 3
+/** Maximum rows returned by the nearby API; reaching it means more places may exist beyond the returned set. */
+export const NEARBY_LIMIT = 50
 /** Granular steps when the visitor presses "Show more nearby": 3 -> 5 -> 10, then exit to all within 10 km. */
 export const NEAREST_LIMIT_STEPS = [3, 5, 10] as const
 /** The search starts at the first radius and widens only until the requested limit of places is found. */
@@ -45,14 +47,6 @@ export function selectNearest(
     }
   }
   return { shown: [], radiusM: lastStep }
-}
-
-export function countByCategory(results: NearbyFacility[]): Record<CategoryFilter, number> {
-  const counts: Record<CategoryFilter, number> = { all: results.length, hospital: 0, ambulatory: 0, residential: 0 }
-  for (const f of results) {
-    if (f.category === 'hospital' || f.category === 'ambulatory' || f.category === 'residential') counts[f.category] += 1
-  }
-  return counts
 }
 
 /** The place name passed in navigation state by the lookup box; anything else is treated as no label. */

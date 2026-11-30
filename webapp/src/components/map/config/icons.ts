@@ -146,3 +146,9 @@ export const lookupPinIcon = L.divIcon({
   iconAnchor:  [17, 42],
   popupAnchor: [0, -40],
 })
+
+/** The same marker with a badge saying how many places share this point. */
+export function withCountBadge(base: L.DivIcon, count: number): L.DivIcon {
+  const badge = `<span style="position:absolute;top:-6px;right:-8px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#0A1D27;color:#fff;border:2px solid #fff;font:700 11px/14px sans-serif;text-align:center;box-sizing:border-box;">${count}</span>`
+  return L.divIcon({ ...base.options, html: `<div style="position:relative">${String(base.options.html)}${badge}</div>` })
+}

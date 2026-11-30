@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import type { AnswerQuestion, ChatMessageResponse, Message, Session, TriageResult, TriageUIState } from '@shared/types'
+import type { AnswerQuestion, ChatMessageResponse, Facility, Message, Session, TriageResult, TriageUIState } from '@shared/types'
 
 const H = vi.hoisted(() => ({
   config: { demo_mode: false, starter_prompts: ['I have a fever'], downtown_fallback: { lat: 43.65, lng: -79.38 },
@@ -13,11 +13,12 @@ const H = vi.hoisted(() => ({
   nextActionsSession: vi.fn(),
   callTapped: vi.fn(),
   list: vi.fn(),
+  nearest: null as null | ((ids: string[] | null) => void),
   openTab: null as null | ((tab: string) => void),
 }))
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'g1', email: undefined }, isGuest: true }) }))
 vi.mock('../../hooks/useConfig', () => ({ useConfig: () => H.config }))
-vi.mock('../map', () => ({ MapPanel: () => null }))
+vi.mock('../map', () => ({ MapPanel: (props: { onNearestPlaces?: (ids: string[] | null) => void }) => { H.nearest = props.onNearestPlaces ?? null; return null } }))
 vi.mock('./MobileTopBar', () => ({ MobileTopBar: () => null }))
 vi.mock('./DrawerMenu', () => ({ DrawerMenu: () => null }))
 vi.mock('./BottomNavBar', () => ({
@@ -70,11 +71,12 @@ let root: Root | null = null
 let host: HTMLDivElement | null = null
 const sendMessage = vi.fn()
 let createSession: () => Promise<Session | null> = async () => SESSION
+let shownFacilities: Facility[] = []
 
 function draw(busyUntil: number | null): void {
   act(() => root!.render(
     <MobileLayout
-      facilities={[]}
+      facilities={shownFacilities}
       facilitiesLoading={false}
       conversationsCache={null}
       sendMessage={sendMessage}
@@ -105,6 +107,7 @@ async function startWith(el: HTMLElement, first: ChatMessageResponse): Promise<v
 
 beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); sendMessage.mockReset(); H.applyTriageResult.mockClear(); createSession = async () => SESSION })
 afterEach(() => {
+  shownFacilities = []
   act(() => root?.unmount())
   host?.remove()
   root = null
@@ -348,5 +351,28 @@ describe('MobileLayout late replies', () => {
     expect(sendMessage).toHaveBeenCalledTimes(1) // the message is still sent
     expect(el.textContent).toBe(fresh)
     expect(H.applyTriageResult).not.toHaveBeenCalled()
+  })
+})
+
+describe('MobileLayout Facilities list during the nearest view', () => {
+  const facility = (id: string): Facility => ({
+    id, name: id, category: 'hospital', source_facility_type: 'x', accepted_severity: ['urgent'],
+    address: '1 Main St', lat: 43.65, lng: -79.38, wait_minutes: null,
+  })
+  const listed = () => (H.list.mock.lastCall![0] as { facilities: Facility[] }).facilities.map(f => f.id)
+
+  it('lists the places the map shows, in the same order, and the full list once the view is left', () => {
+    shownFacilities = ['a', 'b', 'c', 'd'].map(facility)
+    mount()
+    // The sheet renders the list only while the Facilities tab is open.
+    act(() => H.openTab!('facilities'))
+    expect(listed()).toEqual(['a', 'b', 'c', 'd'])
+    act(() => H.nearest!(['c', 'a']))
+    expect(listed()).toEqual(['c', 'a'])
+    expect((H.list.mock.lastCall![0] as { keepOrder?: boolean }).keepOrder).toBe(true)
+    act(() => H.nearest!([]))
+    expect(listed()).toEqual([])
+    act(() => H.nearest!(null))
+    expect(listed()).toEqual(['a', 'b', 'c', 'd'])
   })
 })
