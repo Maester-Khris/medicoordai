@@ -84,7 +84,7 @@ Flips between the original and the lay wording, per vignette. **Computed from sa
 
 Per vignette: cross-set disagreement (of the 9 original-by-lay pairs), within-set disagreement (3 pairs in each set), the majority answer of each set and its direction when they differ ("no majority" when all three repeats differ). A vignette marked excluded from pairing in its lay checklist is skipped and listed.
 
-Already measured on 2026-11-28 with a one-off script (T6b must reproduce it): cross-set 22 of 243 pairs (9.1%); within-set 6 of 81 (7.4%, original) and 9 of 81 (11.1%, lay); majority answer differs in 1 of 27 (case 19, urgent to emergent). **At this sample size the flips cannot be told apart from repeat noise.** This describes code at commit `34d8d93`, not today's.
+Already measured on 2026-11-28 with a one-off script (T6b must reproduce it): cross-set 22 of 243 pairs (9.1%); within-set 6 of 81 (7.4%, original) and 9 of 81 (11.1%, lay); majority answer differs in 1 of 27 (case 19, urgent to no majority; **corrected 2026-11-30**, this said "urgent to emergent": the three lay answers are emergent, urgent and moderate). **At this sample size the flips cannot be told apart from repeat noise.** This describes code at commit `34d8d93`, not today's.
 
 Replaced replies are **not** excluded from check 4: severity is decided before a reply is replaced, and these saved runs do not record replacement. The report states how many final replies carry the template text (26 of 81 original, 31 of 81 lay in that run, before the 2026-11-28 leak fix).
 
