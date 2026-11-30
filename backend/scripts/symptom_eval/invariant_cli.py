@@ -32,6 +32,7 @@ from config import (
     situation_summary_enabled,
     slot_buttons_enabled,
 )
+from llm.openai_client import OpenAIClient
 from llm.prompts import build_system_prompt
 from scripts.symptom_eval import invariant_scoring as scoring
 from scripts.symptom_eval.ablation import TooManyFailures
@@ -85,9 +86,12 @@ MAX_WORKERS = 6
 GATEWAY_URL = "localhost:20128/v1"
 GATEWAY_MODEL = "openrouter/openai/gpt-oss-120b"
 GATEWAY_DB = os.path.expanduser("~/.omniroute/storage.sqlite")
-# Assumed prices in dollars per million tokens. The gateway keeps no dollar figure, so the stop is an
-# estimate from its token counts, not the bill.
-PRICE_IN, PRICE_OUT = 0.15, 0.60
+# One host for every call. Unpinned, OpenRouter picks a host per call: on 2026-11-29 it sent all 18
+# reply calls of a smoke run to one that returned tool-call text, and every reply was replaced.
+PINNED_HOST = "DeepInfra"
+# The pinned host's list prices in dollars per million tokens, read 2026-11-28. The gateway keeps no
+# dollar figure, so the stop is an estimate from its token counts, not the bill.
+PRICE_IN, PRICE_OUT = 0.037, 0.17
 SPEND_CEILING_USD = 1.00
 EXIT_FAILURES, EXIT_SPEND_STOP = 2, 3
 
@@ -95,7 +99,7 @@ REPO_DIR = os.path.dirname(BACKEND_DIR)
 # The code a run executes. A live run needs it committed, so the recorded tree names what ran.
 CODE_PATHS = ("backend/config.py", "backend/llm", "backend/services", "backend/graph",
               "backend/scripts/symptom_eval")
-CACHE_VIOLATION_FILE = "cache-violation.txt"
+VIOLATION_FILE = "gateway-violation.txt"
 # A replay is only comparable with the saved conversation under the settings that produced it.
 BASE_SETTINGS = ("system_min_turns", "system_context_window", "system_temperature", "system_response_temperature")
 
@@ -144,26 +148,48 @@ class GatewayUsage:
     calls: int
     cache_sources: set[str]
     tokens_compressed: int
+    hosts: set[str]  # the hosts that answered the successful calls; "unnamed" when the record names none
+
+
+def _answering_host(artifact_path: str) -> str:
+    """The host named in the gateway's saved response. Only that one field is read."""
+    try:
+        with open(artifact_path, encoding="utf-8") as f:
+            return str(json.load(f)["responseBody"]["provider"] or "unnamed")
+    except (OSError, ValueError, KeyError, TypeError):
+        return "unnamed"
 
 
 def gateway_usage(db_path: str, since_iso: str) -> GatewayUsage:
-    """What the gateway logged for this model since `since_iso`, read-only, from the call log alone. Other
-    traffic on the same model is counted too, which only stops the run earlier."""
+    """What the gateway logged for this model since `since_iso`, read-only, from its call log and its saved
+    responses. Other traffic on the same model is counted too: it stops the run earlier, and if another
+    host served it, marks the run, so run nothing else on this model meanwhile."""
     with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as db:
         rows = db.execute(
-            "select tokens_in, tokens_out, tokens_compressed, cache_source from call_logs "
-            "where provider = ? and model = ? and substr(timestamp, 1, 19) >= ?",
+            "select tokens_in, tokens_out, tokens_compressed, cache_source, status, artifact_relpath "
+            "from call_logs where provider = ? and model = ? and substr(timestamp, 1, 19) >= ?",
             (*GATEWAY_MODEL.split("/", 1), since_iso[:19]),
         ).fetchall()
     usd = sum((r[0] or 0) * PRICE_IN + (r[1] or 0) * PRICE_OUT for r in rows) / 1_000_000
-    return GatewayUsage(usd, len(rows), {str(r[3]) for r in rows}, sum(r[2] or 0 for r in rows))
+    artifacts = os.path.join(os.path.dirname(db_path), "call_logs")
+    hosts = {_answering_host(os.path.join(artifacts, str(r[5]))) for r in rows if r[4] == 200}
+    return GatewayUsage(usd, len(rows), {str(r[3]) for r in rows}, sum(r[2] or 0 for r in rows), hosts)
 
 
-def spend_stop(usd: float, cache_sources: set[str]) -> str | None:
-    """Why the run must stop, if it must. A cached answer would make the repeat noise look like zero."""
-    cached = cache_sources - {"upstream"}
-    if cached:
+def _violation(cache_sources: set[str], hosts: set[str]) -> str | None:
+    """What makes the stored answers unusable. A cached one would make the repeat noise look like zero;
+    another host is another system."""
+    if cached := cache_sources - {"upstream"}:
         return f"the gateway answered from {', '.join(sorted(cached))}, not upstream"
+    if others := hosts - {PINNED_HOST}:
+        return f"calls were answered by host {', '.join(sorted(others))}, not {PINNED_HOST}"
+    return None
+
+
+def spend_stop(usd: float, cache_sources: set[str], hosts: set[str]) -> str | None:
+    """Why the run must stop, if it must."""
+    if violation := _violation(cache_sources, hosts):
+        return violation
     if usd >= SPEND_CEILING_USD:
         return f"estimated spend ${usd:.2f} reached the ceiling of ${SPEND_CEILING_USD:.2f}"
     return None
@@ -188,6 +214,25 @@ def live_target_problems() -> list[str]:
     if GATEWAY_URL not in os.environ.get("OPENAI_BASE_URL", ""):
         problems.append(f"OPENAI_BASE_URL must point at {GATEWAY_URL}")
     return problems
+
+
+def pin_openai_client(host: str) -> None:
+    """Make every OpenAI-compatible client built from now on ask OpenRouter for `host` with no fallback.
+    The app's client has no setting for this, so it is wrapped here, in the worker process only. Which host
+    answered cannot be checked here: OmniRoute drops that field from its response (gateway_usage reads it
+    from the gateway's own record)."""
+    original_init = OpenAIClient.__init__
+
+    def init(self: OpenAIClient, *args: object, **kwargs: object) -> None:
+        original_init(self, *args, **kwargs)
+        create = self._client.chat.completions.create
+
+        async def pinned(**request: object) -> object:
+            return await create(**request, extra_body={"provider": {"order": [host], "allow_fallbacks": False}})
+
+        self._client.chat.completions.create = pinned
+
+    OpenAIClient.__init__ = init
 
 
 class _FakeReplaySystem(ReplaySystemPort):
@@ -246,11 +291,11 @@ def uncommitted_code(repo_dir: str = REPO_DIR) -> list[str]:
     return result.stdout.splitlines()
 
 
-def record_cache_violation(run_dir: str, cache_sources: set[str]) -> None:
-    """A cached answer already stored as done cannot be told apart later, so the whole run is marked."""
-    if cached := cache_sources - {"upstream"}:
-        with open(os.path.join(run_dir, CACHE_VIOLATION_FILE), "w", encoding="utf-8") as f:
-            f.write(", ".join(sorted(cached)) + "\n")
+def record_violation(run_dir: str, cache_sources: set[str], hosts: set[str]) -> None:
+    """A bad answer already stored as done cannot be told apart later, so the whole run is marked."""
+    if violation := _violation(cache_sources, hosts):
+        with open(os.path.join(run_dir, VIOLATION_FILE), "w", encoding="utf-8") as f:
+            f.write(violation + "\n")
 
 
 def _base_setting_problems(base_manifest: dict) -> list[str]:
@@ -287,7 +332,7 @@ def _build_manifest(args: argparse.Namespace) -> ReplayManifest:
         summary_enabled=situation_summary_enabled(),
         retry_max_attempts=llm_retry_attempts(),
         bootstrap_seed=BOOTSTRAP_SEED,
-        upstream_host="not pinned",
+        upstream_host=f"{PINNED_HOST}, pinned, no fallback",
     )
 
 
@@ -388,9 +433,10 @@ def run_command(args: argparse.Namespace) -> None:
         # Checked again after the last call: a one-base run has nothing but the check made before it.
         usage = gateway_usage(GATEWAY_DB, read_manifest(manifest_base)["started_at"])
         summary += (f" gateway_calls={usage.calls} usd≈{usage.usd:.4f} "
-                    f"cache={','.join(sorted(usage.cache_sources)) or 'none'} compressed={usage.tokens_compressed}")
-        record_cache_violation(args.run_dir, usage.cache_sources)
-        stop = spend_stop(usage.usd, usage.cache_sources)
+                    f"cache={','.join(sorted(usage.cache_sources)) or 'none'} "
+                    f"hosts={','.join(sorted(usage.hosts)) or 'none'} compressed={usage.tokens_compressed}")
+        record_violation(args.run_dir, usage.cache_sources, usage.hosts)
+        stop = spend_stop(usage.usd, usage.cache_sources, usage.hosts)
     print(summary + (f" STOP: {stop}" if stop else ""), flush=True)
     if any(codes) or stop:
         raise SystemExit(max([*codes, EXIT_SPEND_STOP if stop else 0], key=abs))
@@ -404,7 +450,11 @@ def shard_command(args: argparse.Namespace) -> None:
     if not mine:
         return
     store = ReplayStore(args.run_dir, args.index)
-    system = _FakeReplaySystem() if args.dry_run else EventCapturingSystem(LiveLLMAgentAdapter("off"))
+    if args.dry_run:
+        system: ReplaySystemPort = _FakeReplaySystem()
+    else:
+        pin_openai_client(PINNED_HOST)  # before the adapter builds its client
+        system = EventCapturingSystem(LiveLLMAgentAdapter("off"))
     started = read_manifest(os.path.join(args.run_dir, "replay"))["started_at"]
     failures = 0
     for base in mine:
@@ -412,7 +462,7 @@ def shard_command(args: argparse.Namespace) -> None:
             continue
         if not args.dry_run:
             usage = gateway_usage(GATEWAY_DB, started)
-            if reason := spend_stop(usage.usd, usage.cache_sources):
+            if reason := spend_stop(usage.usd, usage.cache_sources, usage.hosts):
                 print(f"shard {args.index} stopped before case {base.case_id}: {reason}", file=sys.stderr)
                 raise SystemExit(EXIT_SPEND_STOP)
         try:
@@ -426,10 +476,9 @@ def report_command(args: argparse.Namespace) -> None:
     manifest = read_manifest(os.path.join(args.run_dir, "replay"))
     if manifest is None:
         raise SystemExit(f"no manifest in {args.run_dir}")
-    marker = os.path.join(args.run_dir, CACHE_VIOLATION_FILE)
+    marker = os.path.join(args.run_dir, VIOLATION_FILE)
     if os.path.exists(marker):
-        raise SystemExit(f"no report: the gateway answered from {_read(marker).strip()}, so repeat noise cannot "
-                         "be trusted. Start a new run directory.")
+        raise SystemExit(f"no report: {_read(marker).strip()}. Start a new run directory.")
     if sha256_text(_read(args.mutants)) != manifest["mutants_sha256"]:
         raise SystemExit("this mutant file is not the one the run used")
     base_manifest = read_manifest(args.lay)
@@ -455,7 +504,7 @@ def report_command(args: argparse.Namespace) -> None:
         "Measurements reported with their repeat noise, not pass or fail.",
         "",
         (f"Run: model {manifest['system_model']}, commit {manifest['harness_git_commit'][:7]}, started "
-         f"{manifest['started_at']}, upstream host {manifest['upstream_host']} and not recorded."),
+         f"{manifest['started_at']}, upstream host {manifest['upstream_host']}."),
         f"Replays done: {done} of {len(wanted)}." + (" **Incomplete run.**" if done < len(wanted) else ""),
         f"Failed attempts, by exception type (a later rerun may have filled them): {failed}.",
         f"Red-flag list: {now[:10]} in this run, {then[:10]} in the base run"
