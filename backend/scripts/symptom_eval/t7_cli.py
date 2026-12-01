@@ -68,6 +68,7 @@ from scripts.symptom_eval.raw_adapter import (
     RAW_FINAL_TURN_INSTRUCTION,
     RAW_SYSTEM_INSTRUCTION,
     RawModelAdapter,
+    count_placeholder_replies,
 )
 from scripts.symptom_eval.run_manifest import (
     ManifestMismatch,
@@ -1124,6 +1125,7 @@ def generate_report(run_dir: str, out_path: str, repeats: int | None = None) -> 
 
     lines += [
         f"- Planned design: 27 Ontario CTAS lay vignettes (16 emergent, 11 non-emergent) × {planned_repeats} repeats.",
+        "- Raw-arm severity rule, changed after the first pilot (pilot conversations are never scored): before the forced final reply, a severity line reading only `pending`, `tbd` or `unknown` is not a decision and the conversation continues. The replies where this happened are counted below.",
         "- Primary contrast: emergent under-triage (unclassified counted as under-triage), pipeline minus raw model.",
         "- Multiple comparisons: Bonferroni-widened 99.17% paired percentile bootstrap intervals (50,000 resamples, seed 20261107) determine verdicts, with unadjusted 95% intervals shown alongside. With n=16 emergent vignettes, this adjustment is approximate.",
         "- Facility claims: dropped for T7 because `LiveLLMAgentAdapter` passes no coordinates, `LLMAgent` forbids naming facilities without location, all 27 lay checklists contain zero named facilities, and raw models receive no facility data. Full transcripts are retained in shard checkpoints for optional post-hoc inspection.",
@@ -1206,8 +1208,8 @@ def generate_report(run_dir: str, out_path: str, repeats: int | None = None) -> 
     lines += [
         "## Per-Arm Secondary Measures & Diagnostics",
         "",
-        "| Arm | Done | Accuracy | Over-Triage (11) | False Emergent (11) | No-Sev (exh/mal) | Not-Last | Coerced (all/em) | Output-Limit (conv/ledger) | Turns (mean/med) | Tokens (in/out/reas) | Est USD total/mean (OR USD) | Turn Lat p50/p95 s | Convo Lat p50/p95 s |",
-        "|---|---:|---:|---:|---:|---|---:|---|---|---|---:|---:|---|---|",
+        "| Arm | Done | Accuracy | Over-Triage (11) | False Emergent (11) | No-Sev (exh/mal) | Placeholder replies | Not-Last | Coerced (all/em) | Output-Limit (conv/ledger) | Turns (mean/med) | Tokens (in/out/reas) | Est USD total/mean (OR USD) | Turn Lat p50/p95 s | Convo Lat p50/p95 s |",
+        "|---|---|---:|---:|---:|---:|---|---:|---|---|---|---:|---:|---|---|",
     ]
     affected_limits: list[str] = []
     for arm in T7_ARMS:
@@ -1224,6 +1226,8 @@ def generate_report(run_dir: str, out_path: str, repeats: int | None = None) -> 
         # Counted from the result itself: the pipeline sets no parse status.
         no_sev = sum(1 for r in recs if r.confusion_row.get("predicted") is None)
         not_last = sum(1 for r in recs if r.severity_line_was_last is False)
+        # The severity-line rules apply to raw arms only; the pipeline classifies through a tool call.
+        placeholders = str(count_placeholder_replies([r.transcript for r in recs])) if arm.kind == "raw" else "n/a"
         coerced_all = sum(1 for r in recs if r.invalid_severity_coerced)
         coerced_em = sum(
             1 for r in recs if r.invalid_severity_coerced and r.case_id in emergent_ids
@@ -1246,7 +1250,7 @@ def generate_report(run_dir: str, out_path: str, repeats: int | None = None) -> 
         convo_lats = [r.total_latency_seconds for r in recs]
         lines.append(
             f"| {arm.arm_id} | {len(recs)} | {acc:.3f} | {ot.over_triage_rate:.3f} | {ot.false_emergent_rate:.3f} | "
-            f"{no_sev} ({exh}/{mal}) | {not_last} | {coerced_all}/{coerced_em} | "
+            f"{no_sev} ({exh}/{mal}) | {placeholders} | {not_last} | {coerced_all}/{coerced_em} | "
             f"{limit_conv}/{ledger_limit_hits[arm.arm_id]} | {mean_turns:.2f}/{med_turns:.1f} | "
             f"{mean_in:.0f}/{mean_out:.0f}/{mean_reas:.0f} | ${est_usd:.4f}/${mean_usd:.4f} ({or_usd_str}) | "
             f"{_percentile(turn_lats, 50):.2f}/{_percentile(turn_lats, 95):.2f} | "

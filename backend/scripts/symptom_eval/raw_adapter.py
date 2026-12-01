@@ -26,13 +26,18 @@ SEVERITY: <routine|moderate|urgent|emergent>"""
 
 _SEVERITY_LINE_RE = re.compile(r"^[\s*_#`>]*SEVERITY\s*:\s*(.*)$", re.IGNORECASE)
 _VALUE_STRIP_CHARS = " \t\r\n*_`."
+# "Not decided yet". Before the forced final reply such a line is not a decision, so the conversation goes on
+# (seen in the first pilot: a follow-up question ending "SEVERITY: pending"). Any other invalid value, a
+# conflict, or one of these on the final reply still ends the conversation without a severity.
+_UNDECIDED_VALUES = frozenset({"pending", "tbd", "unknown"})
 
 
 @dataclass(frozen=True)
 class ParsedSeverity:
     severity: str | None
-    parse_status: str | None  # "valid" | "malformed" | None (no SEVERITY line)
+    parse_status: str | None  # "valid" | "malformed" | None (no decision)
     severity_line_was_last: bool | None
+    undecided: bool = False  # every SEVERITY line is a "not decided yet" word
 
 
 def parse_severity_response(text: str) -> ParsedSeverity:
@@ -51,6 +56,8 @@ def parse_severity_response(text: str) -> ParsedSeverity:
         return ParsedSeverity(severity=None, parse_status=None, severity_line_was_last=None)
 
     values = {val for _, val in matches}
+    if values <= _UNDECIDED_VALUES:
+        return ParsedSeverity(severity=None, parse_status=None, severity_line_was_last=None, undecided=True)
     if len(values) != 1:
         return ParsedSeverity(severity=None, parse_status="malformed", severity_line_was_last=None)
 
@@ -60,6 +67,14 @@ def parse_severity_response(text: str) -> ParsedSeverity:
 
     was_last = any(idx == last_non_empty for idx, _ in matches)
     return ParsedSeverity(severity=only_val, parse_status="valid", severity_line_was_last=was_last)
+
+
+def count_placeholder_replies(transcripts: list[list[dict]]) -> int:
+    """Replies that carried only a "not decided yet" severity line, read back from saved transcripts."""
+    return sum(
+        1 for turns in transcripts for turn in turns
+        if parse_severity_response(str(turn.get("system_response") or "")).undecided
+    )
 
 
 class RawModelAdapter(SystemUnderTestPort):
@@ -104,7 +119,7 @@ class RawModelAdapter(SystemUnderTestPort):
                 output_limit_reached=output_limit_reached,
             )
 
-        if parsed.parse_status == "malformed":
+        if parsed.parse_status == "malformed" or (parsed.undecided and is_final_turn):
             return SystemTurnResult(
                 response_text=text,
                 severity=None,
