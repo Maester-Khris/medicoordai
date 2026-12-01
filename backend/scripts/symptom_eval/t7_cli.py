@@ -570,10 +570,6 @@ def _dispatch_pool(
     os.makedirs(ledger_dir, exist_ok=True)
     num_workers = min(workers, len(pending))
     procs: list[subprocess.Popen[str]] = []
-    sel = selectors.DefaultSelector()
-    # Inherited by every worker from the moment it starts, so a resume sees live workers even if this
-    # coordinator dies before they finish importing.
-    worker_lock = hold_worker_lock(run_dir)
 
     in_flight: dict[int, tuple[tuple[str, str, int], str]] = {}
     alive: set[int] = set()
@@ -644,11 +640,17 @@ def _dispatch_pool(
 
     def _settled(account: str) -> None:
         waiting_accounts.discard(account)  # a conversation finished: retry what was waiting
-        for arm_id, cost in largest_conversation_costs(ledger_dir).items():
+        running = {attempt for _, attempt in in_flight.values()}
+        for arm_id, cost in largest_conversation_costs(ledger_dir, exclude_attempts=running).items():
             if arm_id in observed_max_convo:
                 observed_max_convo[arm_id] = max(observed_max_convo[arm_id], cost)
 
+    sel = selectors.DefaultSelector()
+    worker_lock: Any = None
     try:
+        # Inherited by every worker from the moment it starts, so a resume sees live workers even if
+        # this coordinator dies before they finish importing.
+        worker_lock = hold_worker_lock(run_dir)
         for wid in range(num_workers):
             cmd = [
                 sys.executable, "-m", "scripts.symptom_eval.t7_cli", "worker",
@@ -669,6 +671,7 @@ def _dispatch_pool(
         _fill_idle_workers()
 
         while in_flight:
+            settled_in_batch: set[str] = set()  # accounts with a result handled in this wake-up
             for key, _ in sel.select():
                 wid = key.data
                 stdout = procs[wid].stdout
@@ -687,6 +690,7 @@ def _dispatch_pool(
                         failed_count += 1
                         consecutive_failures[arm_id] += 1
                         _settled(arm_map[arm_id].account)
+                        settled_in_batch.add(arm_map[arm_id].account)
                         if phase == "pilot" and arm_id in ("raw-gpt-oss", "pipeline-gpt-oss"):
                             halt_all = True
                         elif consecutive_failures[arm_id] >= MAX_CONSECUTIVE_FAILURES:
@@ -698,6 +702,7 @@ def _dispatch_pool(
                 if res["status"] == "done":
                     consecutive_failures[arm_id] = 0
                     _settled(account)
+                    settled_in_batch.add(account)
                     continue
                 _settled(account)
                 if res.get("error_type") == "SpendStopError":
@@ -707,10 +712,11 @@ def _dispatch_pool(
                         pending.insert(0, entry[0])
                     if _busy(account):
                         waiting_accounts.add(account)
-                    else:
+                    elif account not in settled_in_batch:  # else the refill below rechecks the settled spend
                         stopped_arms.add(arm_id)
                         spend_stopped = True
                     continue
+                settled_in_batch.add(account)
                 failed_count += 1
                 consecutive_failures[arm_id] += 1
                 if res.get("host_violation"):
@@ -734,7 +740,8 @@ def _dispatch_pool(
                     pass
         for proc in procs:
             proc.wait()
-        worker_lock.close()
+        if worker_lock is not None:
+            worker_lock.close()
 
     done_now = len(store.load_all_done_keys() & set(all_jobs))
     return done_now, failed_count, len(all_jobs), spend_stopped

@@ -517,10 +517,13 @@ def spend_by_attempt(ledger_dir: str) -> dict[str, float]:
     return {attempt: cost for (_, attempt), cost in _attempt_costs(ledger_dir).items()}
 
 
-def largest_conversation_costs(ledger_dir: str) -> dict[str, float]:
-    """The most expensive conversation attempt seen per arm, so a resumed run does not start from the priors."""
+def largest_conversation_costs(ledger_dir: str, exclude_attempts: set[str] | None = None) -> dict[str, float]:
+    """The most expensive conversation attempt seen per arm, so a resumed run does not start from the priors.
+    Running attempts are excluded: their open worst-case reserve is not what a conversation costs."""
     largest: dict[str, float] = {}
-    for (arm_id, _), cost in _attempt_costs(ledger_dir).items():
+    for (arm_id, attempt), cost in _attempt_costs(ledger_dir).items():
+        if exclude_attempts and attempt in exclude_attempts:
+            continue
         largest[arm_id] = max(largest.get(arm_id, 0.0), cost)
     return largest
 
