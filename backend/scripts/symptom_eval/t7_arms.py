@@ -220,6 +220,8 @@ def write_or_verify_arm_manifest(arm_dir: str, manifest: T7ArmManifest, started_
     path = arm_manifest_path(arm_dir)
     current = json.loads(json.dumps(asdict(manifest)))
     if not os.path.exists(path):
+        if any(name.startswith("shard-") for name in os.listdir(arm_dir)):
+            raise ManifestMismatch(f"{arm_dir} has results but no manifest; their configuration is unknown")
         with open(path, "w", encoding="utf-8") as f:
             json.dump({**current, "started_at": started_at}, f, indent=2)
         return

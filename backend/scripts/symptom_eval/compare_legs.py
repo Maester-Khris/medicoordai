@@ -138,7 +138,7 @@ def _validate_completeness(
     missing: list[str] = []
     for cid in sorted(expected_case_ids):
         count = len(rows_by_case.get(cid, []))
-        if count < expected_repeats:
+        if count != expected_repeats:
             missing.append(f"{leg_name}:{cid} ({count}/{expected_repeats})")
     if missing:
         raise ValueError("incomplete leg results: " + ", ".join(missing))

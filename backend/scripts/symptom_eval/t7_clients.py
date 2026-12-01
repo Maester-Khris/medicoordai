@@ -2,6 +2,7 @@
 
 Production backend/llm/ clients and LLMAgent remain untouched.
 """
+import fcntl
 import glob
 import json
 import os
@@ -14,17 +15,25 @@ from typing import Any
 import anthropic
 from openai import AsyncOpenAI, DefaultAsyncHttpxClient
 
-from config import llm_retry_attempts
+from config import llm_retry_attempts, retry_budget_percent
 from llm.base import BaseLLMClient, LLMMessage, LLMResponse, ToolDefinition
 from llm.instrumented import InstrumentedLLMClient
 from llm.limits import connection_limits
-from llm.retry import RetryingLLMClient, shared_retry_budget
+from llm.retry import RetryBudget, RetryingLLMClient
 from llm.tools import TRIAGE_RESPONSE
 from scripts.symptom_eval.system_under_test import SystemTurnResult, SystemUnderTestPort
-from scripts.symptom_eval.t7_arms import T7_TIMEOUT_SECONDS, ArmSpec
-from services.llm_agent import VALID_SEVERITIES
+from scripts.symptom_eval.t7_arms import (
+    ACCOUNT_SPEND_STOPS,
+    T7_TIMEOUT_SECONDS,
+    ArmSpec,
+)
+from services.llm_agent import VALID_SEVERITIES, triage_max_followups
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+
+class SpendStopError(RuntimeError):
+    """The next call could pass the account's spend stop, so it was not sent."""
 
 
 class HostMismatchError(RuntimeError):
@@ -377,19 +386,29 @@ class SpendLedger:
         estimated_prompt_tokens: int,
     ) -> float:
         est_cost = _list_cost_usd(estimated_prompt_tokens, arm.max_output_tokens, arm)
-        self._append(
-            {
-                "status": "reserved",
-                "call_id": call_id,
-                "account": arm.account,
-                "arm_id": arm.arm_id,
-                "case_id": case_id,
-                "repeat": repeat,
-                "estimated_prompt_tokens": estimated_prompt_tokens,
-                "max_output_tokens": arm.max_output_tokens,
-                "estimated_cost_usd": est_cost,
-            }
-        )
+        ledger_dir = os.path.dirname(os.path.abspath(self._path))
+        # Check and write under one lock: parallel workers cannot all pass the same check.
+        with open(os.path.join(ledger_dir, ".lock"), "a", encoding="utf-8") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            stop = ACCOUNT_SPEND_STOPS[arm.account]
+            spent = compute_account_spend(ledger_dir)[arm.account]
+            if spent + est_cost > stop:
+                raise SpendStopError(
+                    f"{arm.account}: spent {spent:.4f} + next call {est_cost:.4f} would pass the {stop:.2f} stop"
+                )
+            self._append(
+                {
+                    "status": "reserved",
+                    "call_id": call_id,
+                    "account": arm.account,
+                    "arm_id": arm.arm_id,
+                    "case_id": case_id,
+                    "repeat": repeat,
+                    "estimated_prompt_tokens": estimated_prompt_tokens,
+                    "max_output_tokens": arm.max_output_tokens,
+                    "estimated_cost_usd": est_cost,
+                }
+            )
         return est_cost
 
     def settle(
@@ -465,6 +484,29 @@ def load_ledger_entries(ledger_dir: str) -> list[dict[str, Any]]:
     return entries
 
 
+def _settled_cost(entry: dict[str, Any]) -> float:
+    """The higher of the list-price figure and what the provider says it billed."""
+    return max(float(entry["cost_usd"]), float(entry.get("provider_cost_usd") or 0.0))
+
+
+def largest_conversation_costs(ledger_dir: str) -> dict[str, float]:
+    """The most expensive conversation seen per arm, so a resumed run does not start from the priors."""
+    calls: dict[str, tuple[tuple[str, str, int], float]] = {}
+    for entry in load_ledger_entries(ledger_dir):
+        key = (entry["arm_id"], entry["case_id"], entry["repeat"])
+        if entry["status"] == "reserved":
+            calls.setdefault(entry["call_id"], (key, float(entry["estimated_cost_usd"])))
+        elif entry["status"] == "settled":
+            calls[entry["call_id"]] = (key, _settled_cost(entry))
+    conversations: dict[tuple[str, str, int], float] = {}
+    for key, cost in calls.values():
+        conversations[key] = conversations.get(key, 0.0) + cost
+    largest: dict[str, float] = {}
+    for (arm_id, _, _), cost in conversations.items():
+        largest[arm_id] = max(largest.get(arm_id, 0.0), cost)
+    return largest
+
+
 def compute_account_spend(ledger_dir: str) -> dict[str, float]:
     """Sum settled cost where present, otherwise retain the pre-call reserve."""
     reserves: dict[str, tuple[str, float]] = {}
@@ -475,7 +517,7 @@ def compute_account_spend(ledger_dir: str) -> dict[str, float]:
         if entry["status"] == "reserved":
             reserves[call_id] = (account, float(entry["estimated_cost_usd"]))
         elif entry["status"] == "settled":
-            settled[call_id] = (account, float(entry["cost_usd"]))
+            settled[call_id] = (account, _settled_cost(entry))
 
     totals: dict[str, float] = {"openai": 0.0, "anthropic": 0.0, "openrouter": 0.0}
     for call_id, (account, cost) in settled.items():
@@ -526,6 +568,8 @@ class CallRecorder(BaseLLMClient):
         self._conv_provider_cost_usd = 0.0
         self._conv_has_provider_cost = False
         self._conv_call_latencies: list[float] = []
+        self._conv_turn_latencies: list[float] = []
+        self._turn_first_call = 0
 
     @property
     def model_name(self) -> str:
@@ -538,6 +582,10 @@ class CallRecorder(BaseLLMClient):
     def reset_turn(self) -> None:
         self.turn_invalid_severity_coerced = False
         self.turn_output_limit_reached = False
+        self._turn_first_call = len(getattr(self, "_conv_call_latencies", []))
+
+    def end_turn(self) -> None:
+        self._conv_turn_latencies.append(sum(self._conv_call_latencies[self._turn_first_call :]))
 
     def reset_conversation(self) -> None:
         self.reset_turn()
@@ -548,6 +596,8 @@ class CallRecorder(BaseLLMClient):
         self._conv_provider_cost_usd = 0.0
         self._conv_has_provider_cost = False
         self._conv_call_latencies = []
+        self._conv_turn_latencies: list[float] = []
+        self._turn_first_call = 0
 
     def conversation_summary(self) -> dict[str, Any]:
         return {
@@ -557,6 +607,7 @@ class CallRecorder(BaseLLMClient):
             "estimated_cost_usd": self._conv_cost_usd,
             "provider_cost_usd": self._conv_provider_cost_usd if self._conv_has_provider_cost else None,
             "call_latencies_seconds": list(self._conv_call_latencies),
+            "turn_latencies_seconds": list(self._conv_turn_latencies),
             "total_latency_seconds": sum(self._conv_call_latencies),
         }
 
@@ -618,6 +669,7 @@ class CallRecorder(BaseLLMClient):
         self._conv_prompt_tokens += prompt_tokens
         self._conv_completion_tokens += completion_tokens
         self._conv_reasoning_tokens += reasoning_tokens
+        cost = max(cost, float(provider_cost or 0.0))
         self._conv_cost_usd += cost
         if provider_cost is not None:
             self._conv_has_provider_cost = True
@@ -642,8 +694,15 @@ class RecordingSystemAdapter(SystemUnderTestPort):
     def respond(self, patient_message: str, history: list[dict], conversation_id: str) -> SystemTurnResult:
         self._recorder.reset_turn()
         result = self._inner.respond(patient_message, history, conversation_id)
+        self._recorder.end_turn()
+        # Both kinds of arm end on the same reply: the pipeline must not get more turns when its forced
+        # classification returns no severity.
+        user_turns = sum(1 for message in history if message.get("role") == "user")
         return replace(
             result,
+            conversation_ended=(
+                result.conversation_ended or result.severity is not None or user_turns >= triage_max_followups()
+            ),
             invalid_severity_coerced=self._recorder.turn_invalid_severity_coerced,
             output_limit_reached=self._recorder.turn_output_limit_reached,
         )
@@ -688,7 +747,7 @@ def build_arm_client(arm: ArmSpec, model_id: str, ledger: SpendLedger) -> tuple[
         recorder,
         provider=arm.account,
         attempts=llm_retry_attempts(),
-        budget=shared_retry_budget(),
+        budget=RetryBudget(percent=retry_budget_percent()),
     )
     instrumented = InstrumentedLLMClient(retrying, provider=arm.account)
     return instrumented, recorder

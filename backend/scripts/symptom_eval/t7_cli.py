@@ -6,16 +6,21 @@ Invocation (from backend/, via pydev Python):
     python -m scripts.symptom_eval.t7_cli report --run-dir <dir> --out <report.md>
 """
 import argparse
+import fcntl
 import glob
 import hashlib
 import json
 import os
 import selectors
+import signal
 import statistics
 import subprocess
 import sys
+import threading
 from collections import defaultdict
-from dataclasses import asdict, dataclass
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
@@ -23,8 +28,10 @@ from config import (
     emergency_mismatch_mode,
     followup_style,
     groundedness_guard_mode,
+    llm_conversation_token_cap,
     llm_retry_attempts,
     red_flag_floor_mode,
+    retry_budget_percent,
     situation_summary_enabled,
     slot_buttons_enabled,
 )
@@ -89,8 +96,10 @@ from scripts.symptom_eval.t7_clients import (
     HostMismatchError,
     RecordingSystemAdapter,
     SpendLedger,
+    _read_provider_credential,
     build_arm_client,
     compute_account_spend,
+    largest_conversation_costs,
     load_ledger_entries,
     pre_dispatch_allows,
 )
@@ -131,6 +140,7 @@ class T7CheckpointRecord:
     total_latency_seconds: float
     call_latencies_seconds: list[float]
     transcript: list[dict[str, Any]]
+    turn_latencies_seconds: list[float] = field(default_factory=list)
 
 
 class T7ShardStore:
@@ -305,6 +315,8 @@ def _build_arm_manifest(
             "system_max_followups": triage_max_followups(),
             "system_context_window": triage_context_window(),
             "retry_max_attempts": llm_retry_attempts(),
+            "conversation_token_cap": llm_conversation_token_cap(),
+            "retry_budget_percent": retry_budget_percent(),
         }
     else:
         instr_sha = sha256_text(RAW_SYSTEM_INSTRUCTION)
@@ -449,7 +461,64 @@ def _format_summary_line(
     return f"{prefix}done={done} failed={failed} of={total} spend_usd({spend_str}) same_day={same_day}"
 
 
+def _lock_file(run_dir: str, name: str) -> Any:
+    os.makedirs(run_dir, exist_ok=True)
+    return open(os.path.join(run_dir, name), "a", encoding="utf-8")
+
+
+def hold_worker_lock(run_dir: str) -> Any:
+    """Each worker holds this until it exits, so a resume can tell that an old worker is still calling."""
+    handle = _lock_file(run_dir, ".workers.lock")
+    fcntl.flock(handle, fcntl.LOCK_SH)
+    return handle
+
+
+@contextmanager
+def run_lock(run_dir: str) -> Iterator[None]:
+    """One coordinator per run directory, and none while workers from an earlier one are alive."""
+    coordinator = _lock_file(run_dir, ".coordinator.lock")
+    try:
+        try:
+            fcntl.flock(coordinator, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise SystemExit(f"another T7 run is using {run_dir}") from error
+        with _lock_file(run_dir, ".workers.lock") as workers:
+            try:
+                fcntl.flock(workers, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise SystemExit(f"workers from an earlier run are still alive in {run_dir}") from error
+            fcntl.flock(workers, fcntl.LOCK_UN)
+        yield
+    finally:
+        coordinator.close()
+
+
+def _raise_on_sigterm(signum: int, frame: Any) -> None:
+    raise SystemExit(128 + signum)
+
+
 def _run_pool(
+    run_dir: str,
+    phase: str,
+    arms: list[ArmSpec],
+    case_ids: list[str],
+    repeats: int,
+    workers: int,
+    dry_run: bool,
+    locked_hosts_path: str | None = None,
+) -> tuple[int, int, int, bool]:
+    with run_lock(run_dir):
+        previous = None
+        if threading.current_thread() is threading.main_thread():
+            previous = signal.signal(signal.SIGTERM, _raise_on_sigterm)
+        try:
+            return _dispatch_pool(run_dir, phase, arms, case_ids, repeats, workers, dry_run, locked_hosts_path)
+        finally:
+            if previous is not None:
+                signal.signal(signal.SIGTERM, previous)
+
+
+def _dispatch_pool(
     run_dir: str,
     phase: str,
     arms: list[ArmSpec],
@@ -501,10 +570,13 @@ def _run_pool(
         )
 
     in_flight: dict[int, tuple[str, str, int]] = {}
-    paused_arms: set[str] = set()
+    paused_arms: set[str] = {arm.arm_id for arm in arms if store.host_violation_reason(arm.arm_id)}
     stopped_accounts: set[str] = set()
     consecutive_failures: dict[str, int] = defaultdict(int)
-    observed_max_convo: dict[str, float] = {arm.arm_id: arm.reserve_prior_usd for arm in arms}
+    seen_costs = largest_conversation_costs(ledger_dir)
+    observed_max_convo: dict[str, float] = {
+        arm.arm_id: max(arm.reserve_prior_usd, seen_costs.get(arm.arm_id, 0.0)) for arm in arms
+    }
     failed_count = 0
     spend_stopped = False
     halt_all = False
@@ -592,12 +664,26 @@ def _run_pool(
                     observed_max_convo[arm_id] = max(observed_max_convo[arm_id], convo_cost)
                 else:
                     failed_count += 1
+                    observed_max_convo[arm_id] = max(
+                        observed_max_convo[arm_id], largest_conversation_costs(ledger_dir).get(arm_id, 0.0)
+                    )
+                    if res.get("error_type") == "SpendStopError":
+                        stopped_accounts.add(arm_map[arm_id].account)
+                        spend_stopped = True
+                        _dispatch(wid)
+                        continue
                     consecutive_failures[arm_id] += 1
+                    if res.get("host_violation"):
+                        paused_arms.add(arm_id)
                     if arm_id in ("raw-gpt-oss", "pipeline-gpt-oss") and (res.get("host_violation") or phase == "pilot"):
                         halt_all = True
                     elif consecutive_failures[arm_id] >= MAX_CONSECUTIVE_FAILURES:
                         paused_arms.add(arm_id)
                 _dispatch(wid)
+    except BaseException:
+        for proc in procs:
+            proc.terminate()  # stopped or crashed: do not let workers carry on spending
+        raise
     finally:
         sel.close()
         for proc in procs:
@@ -623,6 +709,40 @@ def _preflight_checks(run_dir: str, dry_run: bool, workers: int) -> None:
             raise SystemExit("refusing live run: " + "; ".join(problems))
         if dirty := uncommitted_code():
             raise SystemExit("refusing live run on uncommitted code: " + "; ".join(dirty))
+        for account in ACCOUNT_SPEND_STOPS:
+            try:
+                _read_provider_credential(account)
+            except RuntimeError as error:
+                raise SystemExit(f"refusing live run: {error}") from error
+
+
+PILOT_MUST_MATCH = (
+    "model_id", "account", "host_pin", "reasoning_setting", "temperature", "timeout_seconds",
+    "max_output_tokens", "instruction_sha256", "final_turn_instruction_sha256", "system_prompt_sha256",
+    "pipeline_guards", "simulator_model", "simulator_prompt_sha256", "checklists_sha256", "backend_tree",
+)
+
+
+def require_matching_pilot(run_dir: str, arms: list[ArmSpec]) -> None:
+    """A live full run needs a live pilot of the same configuration; a locked-hosts file alone proves neither."""
+    store = T7ShardStore(run_dir, "pilot")
+    checklists_sha = hash_directory(checklists_dir_for("lay"))
+    commit, tree = _git("rev-parse", "HEAD"), _git("rev-parse", "HEAD:backend")
+    problems: list[str] = []
+    for arm in arms:
+        pilot = read_arm_manifest(store.arm_dir(arm.arm_id))
+        if pilot is None:
+            problems.append(f"{arm.arm_id}: no pilot manifest")
+            continue
+        if pilot.get("model_id") == DRY_RUN_MODEL:
+            problems.append(f"{arm.arm_id}: the pilot was a dry run")
+            continue
+        expected = json.loads(json.dumps(asdict(_build_arm_manifest(
+            arm, 1, False, ClaudeCliClient().model_name, checklists_sha, commit, tree))))
+        problems += [f"{arm.arm_id}: {name} differs from the pilot" for name in PILOT_MUST_MATCH
+                     if pilot.get(name) != expected.get(name)]
+    if problems:
+        raise SystemExit("refusing live full run: " + "; ".join(problems))
 
 
 def _write_manifests(run_dir: str, phase: str, arms: list[ArmSpec], repeats: int, dry_run: bool) -> None:
@@ -704,6 +824,8 @@ def run_command(args: argparse.Namespace) -> None:
     with open(locked_path, encoding="utf-8") as f:
         locked_hosts = json.load(f)
     arms = _resolve_arms(locked_hosts)
+    if not args.dry_run:
+        require_matching_pilot(args.run_dir, arms)
     vignettes = load_all_vignettes(variant="lay")
     case_ids = [v.case_id for v in vignettes]
 
@@ -738,6 +860,7 @@ def worker_command(args: argparse.Namespace) -> None:
         FakeSimulator() if args.dry_run else AnthropicPatientSimulator(client=ClaudeCliClient())
     )
     adapters: dict[str, tuple[SystemUnderTestPort, CallRecorder | None]] = {}
+    worker_lock = hold_worker_lock(args.run_dir)  # noqa: F841 - held until the process exits
 
     def _get_adapter(arm: ArmSpec) -> tuple[SystemUnderTestPort, CallRecorder | None]:
         if arm.arm_id in adapters:
@@ -752,7 +875,7 @@ def worker_command(args: argparse.Namespace) -> None:
                 live = LiveLLMAgentAdapter(graph_rag_provider="off", client=client)
                 pair = (RecordingSystemAdapter(live, recorder), recorder)
             else:
-                pair = (RawModelAdapter(client), recorder)
+                pair = (RecordingSystemAdapter(RawModelAdapter(client), recorder), recorder)
         adapters[arm.arm_id] = pair
         return pair
 
@@ -764,13 +887,12 @@ def worker_command(args: argparse.Namespace) -> None:
         arm_id, case_id, repeat = job["arm_id"], job["case_id"], int(job["repeat"])
         arm = arms[arm_id]
         vignette = vignettes[case_id]
-        system, recorder = _get_adapter(arm)
-        if recorder is not None:
-            recorder.reset_conversation()
-            recorder.set_context(case_id, repeat)
-
         conv_id = f"t7:{args.phase}:{arm_id}:{case_id}:{repeat}"
         try:
+            system, recorder = _get_adapter(arm)
+            if recorder is not None:
+                recorder.reset_conversation()
+                recorder.set_context(case_id, repeat)
             transcript = run_vignette_conversation(vignette, simulator, system, conv_id)
         except HostMismatchError as err:
             store.write_host_violation(arm_id, str(err))
@@ -840,6 +962,7 @@ def worker_command(args: argparse.Namespace) -> None:
             provider_cost_usd=summary["provider_cost_usd"],
             total_latency_seconds=summary["total_latency_seconds"],
             call_latencies_seconds=summary["call_latencies_seconds"],
+            turn_latencies_seconds=summary.get("turn_latencies_seconds", []),
             transcript=[
                 {
                     "turn_index": t.turn_index,
@@ -890,6 +1013,15 @@ def generate_report(run_dir: str, out_path: str, repeats: int | None = None) -> 
             raise SystemExit(f"no report: host violation on {arm.arm_id}: {reason}. Run reset-arm for it in this run directory (keeps the spend ledger), then rerun.")
 
     manifests = {arm.arm_id: read_arm_manifest(store.arm_dir(arm.arm_id)) for arm in T7_ARMS}
+    present_manifests = {arm_id: m for arm_id, m in manifests.items() if m}
+    for name in ("repeats", "backend_tree", "checklists_sha256", "simulator_model", "bootstrap_seed"):
+        values = {json.dumps(m.get(name)) for m in present_manifests.values()}
+        if len(values) > 1:
+            raise SystemExit(f"no report: arms were run with different {name}: {sorted(values)}")
+    if len({m.get("model_id") == DRY_RUN_MODEL for m in present_manifests.values()}) > 1:
+        raise SystemExit("no report: dry-run and live arms are mixed")
+    if repeats is not None and any(m.get("repeats") != repeats for m in present_manifests.values()):
+        raise SystemExit(f"no report: --repeats {repeats} differs from the repeats in the manifests")
     inferred_repeats = repeats
     if inferred_repeats is None:
         for m in manifests.values():
@@ -914,7 +1046,7 @@ def generate_report(run_dir: str, out_path: str, repeats: int | None = None) -> 
 
     is_dry = any(m and m.get("model_id") == DRY_RUN_MODEL for m in manifests.values())
     same_day = _same_day_status(run_dir, "full")
-    ledger_entries = load_ledger_entries(os.path.join(run_dir, "ledger"))
+    ledger_entries = current_attempt_entries(store, load_ledger_entries(os.path.join(run_dir, "ledger")))
     ledger_limit_hits = defaultdict(int)
     for entry in ledger_entries:
         if entry.get("status") == "settled" and entry.get("output_limit_reached"):
@@ -944,10 +1076,8 @@ def generate_report(run_dir: str, out_path: str, repeats: int | None = None) -> 
             "",
             "| Arm | Case | Repeat |",
             "|---|---|---:|",
-            *(f"| {a} | {c} | {r} |" for a, c, r in missing[:100]),
+            *(f"| {a} | {c} | {r} |" for a, c, r in missing),
         ]
-        if len(missing) > 100:
-            lines.append(f"\n... and {len(missing) - 100} more missing entries.")
         lines.append("")
     else:
         rows_by_arm: dict[str, dict[str, list[dict]]] = {}
@@ -1027,6 +1157,8 @@ def generate_report(run_dir: str, out_path: str, repeats: int | None = None) -> 
         ot = over_triage_summary(grouped, non_emergent_ids)
         exh = sum(1 for r in recs if r.parse_status == "exhausted")
         mal = sum(1 for r in recs if r.parse_status == "malformed")
+        # Counted from the result itself: the pipeline sets no parse status.
+        no_sev = sum(1 for r in recs if r.confusion_row.get("predicted") is None)
         not_last = sum(1 for r in recs if r.severity_line_was_last is False)
         coerced_all = sum(1 for r in recs if r.invalid_severity_coerced)
         coerced_em = sum(
@@ -1046,11 +1178,11 @@ def generate_report(run_dir: str, out_path: str, repeats: int | None = None) -> 
         mean_usd = est_usd / len(recs) if recs else 0.0
         or_costs = [r.provider_cost_usd for r in recs if r.provider_cost_usd is not None]
         or_usd_str = f"{sum(or_costs):.4f}" if or_costs else "n/a"
-        turn_lats = [lat for r in recs for lat in r.call_latencies_seconds]
+        turn_lats = [lat for r in recs for lat in r.turn_latencies_seconds]
         convo_lats = [r.total_latency_seconds for r in recs]
         lines.append(
             f"| {arm.arm_id} | {len(recs)} | {acc:.3f} | {ot.over_triage_rate:.3f} | {ot.false_emergent_rate:.3f} | "
-            f"{exh + mal} ({exh}/{mal}) | {not_last} | {coerced_all}/{coerced_em} | "
+            f"{no_sev} ({exh}/{mal}) | {not_last} | {coerced_all}/{coerced_em} | "
             f"{limit_conv}/{ledger_limit_hits[arm.arm_id]} | {mean_turns:.2f}/{med_turns:.1f} | "
             f"{mean_in:.0f}/{mean_out:.0f}/{mean_reas:.0f} | ${est_usd:.4f}/${mean_usd:.4f} ({or_usd_str}) | "
             f"{_percentile(turn_lats, 50):.2f}/{_percentile(turn_lats, 95):.2f} | "
