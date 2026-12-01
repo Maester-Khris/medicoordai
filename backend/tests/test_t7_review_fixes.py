@@ -145,7 +145,8 @@ def test_sigterm_stops_the_workers(tmp_path, monkeypatch) -> None:
     before = signal.getsignal(signal.SIGTERM)
     with pytest.raises(SystemExit):
         t7_cli._run_pool(str(tmp_path), "full", [T7_ARMS[0]], ["5"], repeats=1, workers=1, dry_run=True)
-    assert started[0].poll() is not None
+    started[0].wait(timeout=10)
+    assert started[0].returncode == -signal.SIGTERM  # stopped, not left to finish its 60 s sleep
     assert signal.getsignal(signal.SIGTERM) == before
 
 
@@ -182,7 +183,11 @@ def test_a_setup_error_is_reported_and_the_worker_carries_on(tmp_path, monkeypat
 def test_each_arm_gets_its_own_retry_budget(tmp_path, monkeypatch) -> None:
     budgets: list = []
     real = t7_clients.RetryingLLMClient
-    monkeypatch.setattr(t7_clients, "RetryingLLMClient", lambda *a, **kw: budgets.append(kw["budget"]) or real(*a, **kw))
+    def recording(*args, **kwargs):
+        budgets.append(kwargs["budget"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(t7_clients, "RetryingLLMClient", recording)
     for name in ("OPENAI_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.setenv(name, "dummy")
     ledger = SpendLedger(str(tmp_path / "worker-0.jsonl"))
@@ -194,6 +199,7 @@ def test_each_arm_gets_its_own_retry_budget(tmp_path, monkeypatch) -> None:
 # 9: resume checks the settings that change behaviour
 def test_the_pipeline_manifest_records_the_token_cap_and_retry_budget() -> None:
     guards = t7_cli._build_arm_manifest(ARM_BY_ID["pipeline-gpt-oss"], 3, True, "sim", "c", "h", "t").pipeline_guards
+    assert guards is not None
     assert {"conversation_token_cap", "retry_budget_percent"} <= set(guards)
 
 
@@ -251,8 +257,8 @@ def _full_dry_run(tmp_path, repeats: int = 2) -> None:
                     parse_status=None, severity_line_was_last=None, invalid_severity_coerced=False,
                     output_limit_reached=False, final_reasoning=None, prompt_tokens=1, completion_tokens=1,
                     reasoning_tokens=0, estimated_cost_usd=0.0, provider_cost_usd=None,
-                    total_latency_seconds=4.0, call_latencies_seconds=[2.0, 2.0], transcript=[],
-                    turn_latencies_seconds=[4.0]))
+                    total_latency_seconds=5.0, call_latencies_seconds=[2.0, 1.0], transcript=[],
+                    turn_latencies_seconds=[3.0]))
 
 
 def test_the_report_counts_every_missing_severity_and_old_limit_hits_stay_out(tmp_path) -> None:
@@ -261,11 +267,14 @@ def test_the_report_counts_every_missing_severity_and_old_limit_hits_stay_out(tm
     _full_dry_run(tmp_path)
     out = tmp_path / "report.md"
     t7_cli.generate_report(str(tmp_path), str(out))
-    row = next(line for line in out.read_text().splitlines() if line.startswith("| pipeline-gpt-oss |"))
-    cells = [c.strip() for c in row.strip("|").split("|")]
-    assert "2 (0/0)" in cells
-    assert "0/0" in cells
-    assert "4.00" in row
+    lines = out.read_text().splitlines()
+    header = next(line for line in lines if line.startswith("| Arm | Done |"))
+    row = next(line for line in lines if line.startswith("| pipeline-gpt-oss |"))
+    cells = dict(zip([c.strip() for c in header.strip("|").split("|")], [c.strip() for c in row.strip("|").split("|")]))
+    assert cells["No-Sev (exh/mal)"] == "2 (0/0)"
+    assert cells["Output-Limit (conv/ledger)"] == "0/0"  # the old ledger hit predates this run
+    assert cells["Turn Lat p50/p95 s"] == "3.00/3.00"  # one turn of two calls, not 2.00 per call
+    assert cells["Convo Lat p50/p95 s"] == "5.00/5.00"
 
 
 def test_the_report_refuses_a_different_repeat_count(tmp_path) -> None:

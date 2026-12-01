@@ -384,6 +384,7 @@ class SpendLedger:
         case_id: str,
         repeat: int,
         estimated_prompt_tokens: int,
+        attempt_id: str = "",
     ) -> float:
         est_cost = _list_cost_usd(estimated_prompt_tokens, arm.max_output_tokens, arm)
         ledger_dir = os.path.dirname(os.path.abspath(self._path))
@@ -400,6 +401,7 @@ class SpendLedger:
                 {
                     "status": "reserved",
                     "call_id": call_id,
+                    "attempt_id": attempt_id,
                     "account": arm.account,
                     "arm_id": arm.arm_id,
                     "case_id": case_id,
@@ -424,6 +426,7 @@ class SpendLedger:
         latency_seconds: float,
         provider: str | None,
         provider_cost_usd: float | None,
+        attempt_id: str = "",
     ) -> float:
         cost_usd = _list_cost_usd(prompt_tokens, completion_tokens, arm)
         self._append(
@@ -431,6 +434,7 @@ class SpendLedger:
                 "status": "settled",
                 "recorded_at": datetime.now(timezone.utc).isoformat(),
                 "call_id": call_id,
+                "attempt_id": attempt_id,
                 "account": arm.account,
                 "arm_id": arm.arm_id,
                 "case_id": case_id,
@@ -456,11 +460,13 @@ class SpendLedger:
         repeat: int,
         error_type: str,
         latency_seconds: float,
+        attempt_id: str = "",
     ) -> None:
         self._append(
             {
                 "status": "failed_no_usage",
                 "call_id": call_id,
+                "attempt_id": attempt_id,
                 "account": arm.account,
                 "arm_id": arm.arm_id,
                 "case_id": case_id,
@@ -489,20 +495,32 @@ def _settled_cost(entry: dict[str, Any]) -> float:
     return max(float(entry["cost_usd"]), float(entry.get("provider_cost_usd") or 0.0))
 
 
-def largest_conversation_costs(ledger_dir: str) -> dict[str, float]:
-    """The most expensive conversation seen per arm, so a resumed run does not start from the priors."""
-    calls: dict[str, tuple[tuple[str, str, int], float]] = {}
+def _attempt_costs(ledger_dir: str) -> dict[tuple[str, str], float]:
+    """Cost per (arm, attempt): settled cost where known, else the kept reserve. An attempt is one
+    dispatch of a conversation, so the same case in the pilot, the full run or a retry stays separate.
+    Ledgers written before attempt ids fall back to the case and repeat."""
+    calls: dict[str, tuple[tuple[str, str], float]] = {}
     for entry in load_ledger_entries(ledger_dir):
-        key = (entry["arm_id"], entry["case_id"], entry["repeat"])
+        attempt = entry.get("attempt_id") or f"{entry['case_id']}:{entry['repeat']}"
+        key = (entry["arm_id"], attempt)
         if entry["status"] == "reserved":
             calls.setdefault(entry["call_id"], (key, float(entry["estimated_cost_usd"])))
         elif entry["status"] == "settled":
             calls[entry["call_id"]] = (key, _settled_cost(entry))
-    conversations: dict[tuple[str, str, int], float] = {}
+    attempts: dict[tuple[str, str], float] = {}
     for key, cost in calls.values():
-        conversations[key] = conversations.get(key, 0.0) + cost
+        attempts[key] = attempts.get(key, 0.0) + cost
+    return attempts
+
+
+def spend_by_attempt(ledger_dir: str) -> dict[str, float]:
+    return {attempt: cost for (_, attempt), cost in _attempt_costs(ledger_dir).items()}
+
+
+def largest_conversation_costs(ledger_dir: str) -> dict[str, float]:
+    """The most expensive conversation attempt seen per arm, so a resumed run does not start from the priors."""
     largest: dict[str, float] = {}
-    for (arm_id, _, _), cost in conversations.items():
+    for (arm_id, _), cost in _attempt_costs(ledger_dir).items():
         largest[arm_id] = max(largest.get(arm_id, 0.0), cost)
     return largest
 
@@ -559,6 +577,7 @@ class CallRecorder(BaseLLMClient):
         self._ledger = ledger
         self._case_id = ""
         self._repeat = 0
+        self._attempt_id = ""
         self.turn_invalid_severity_coerced = False
         self.turn_output_limit_reached = False
         self._conv_prompt_tokens = 0
@@ -575,9 +594,10 @@ class CallRecorder(BaseLLMClient):
     def model_name(self) -> str:
         return self._inner.model_name
 
-    def set_context(self, case_id: str, repeat: int) -> None:
+    def set_context(self, case_id: str, repeat: int, attempt_id: str = "") -> None:
         self._case_id = case_id
         self._repeat = repeat
+        self._attempt_id = attempt_id
 
     def reset_turn(self) -> None:
         self.turn_invalid_severity_coerced = False
@@ -596,7 +616,7 @@ class CallRecorder(BaseLLMClient):
         self._conv_provider_cost_usd = 0.0
         self._conv_has_provider_cost = False
         self._conv_call_latencies = []
-        self._conv_turn_latencies: list[float] = []
+        self._conv_turn_latencies = []
         self._turn_first_call = 0
 
     def conversation_summary(self) -> dict[str, Any]:
@@ -621,7 +641,9 @@ class CallRecorder(BaseLLMClient):
     ) -> LLMResponse:
         call_id = uuid.uuid4().hex
         est_prompt = _estimate_prompt_tokens(messages, tools)
-        reserved_usd = self._ledger.reserve(call_id, self._arm, self._case_id, self._repeat, est_prompt)
+        reserved_usd = self._ledger.reserve(
+            call_id, self._arm, self._case_id, self._repeat, est_prompt, attempt_id=self._attempt_id
+        )
         started = time.monotonic()
         try:
             resp = await self._inner.chat(
@@ -633,7 +655,7 @@ class CallRecorder(BaseLLMClient):
             )
         except Exception as exc:
             self._ledger.mark_failed_no_usage(
-                call_id, self._arm, self._case_id, self._repeat, type(exc).__name__, time.monotonic() - started
+                call_id, self._arm, self._case_id, self._repeat, type(exc).__name__, time.monotonic() - started, attempt_id=self._attempt_id
             )
             raise
 
@@ -658,11 +680,12 @@ class CallRecorder(BaseLLMClient):
                 latency_seconds=latency,
                 provider=provider,
                 provider_cost_usd=provider_cost,
+                attempt_id=self._attempt_id,
             )
         else:
             # No usable usage came back: the call may still be billed, so the pre-call reserve stays.
             self._ledger.mark_failed_no_usage(
-                call_id, self._arm, self._case_id, self._repeat, "NoUsage", latency
+                call_id, self._arm, self._case_id, self._repeat, "NoUsage", latency, attempt_id=self._attempt_id
             )
             cost = reserved_usd
 

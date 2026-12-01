@@ -165,18 +165,14 @@ def test_a_dead_worker_is_recorded_as_a_failed_conversation(tmp_path, monkeypatc
     assert "WorkerExited" in shard.read_text()
 
 
-def test_the_pilot_gate_ignores_calls_from_a_reset_attempt(tmp_path) -> None:
+def test_the_pilot_gate_ignores_calls_from_a_reset_attempt(tmp_path, monkeypatch) -> None:
     from scripts.symptom_eval import t7_cli
 
     store = t7_cli.T7ShardStore(str(tmp_path), "pilot")
     arm_dir = tmp_path / "pilot" / "raw-gpt6-luna"
     arm_dir.mkdir(parents=True)
     manifest = {"started_at": "2026-12-01T12:00:00+00:00"}
-    original = t7_cli.read_arm_manifest
-    t7_cli.read_arm_manifest = lambda path: manifest if path == str(arm_dir) else None
-    try:
-        old = {"arm_id": "raw-gpt6-luna", "recorded_at": "2026-12-01T11:00:00+00:00"}
-        new = {"arm_id": "raw-gpt6-luna", "recorded_at": "2026-12-01T12:05:00+00:00"}
-        assert t7_cli.current_attempt_entries(store, [old, new]) == [new]
-    finally:
-        t7_cli.read_arm_manifest = original
+    monkeypatch.setattr(t7_cli, "read_arm_manifest", lambda path: manifest if path == str(arm_dir) else None)
+    old = {"arm_id": "raw-gpt6-luna", "recorded_at": "2026-12-01T11:00:00+00:00"}
+    new = {"arm_id": "raw-gpt6-luna", "recorded_at": "2026-12-01T12:05:00+00:00"}
+    assert t7_cli.current_attempt_entries(store, [old, new]) == [new]

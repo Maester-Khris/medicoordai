@@ -6,7 +6,7 @@ import pytest
 from llm.base import BaseLLMClient, LLMMessage, LLMResponse, ToolDefinition
 from llm.retry import RetryingLLMClient
 from scripts.symptom_eval.confusion_matrix import ConfusionMatrixRow
-from scripts.symptom_eval.t7_arms import ARM_BY_ID
+from scripts.symptom_eval.t7_arms import ARM_BY_ID, T7_ARMS
 from scripts.symptom_eval.t7_cli import (
     T7CheckpointRecord,
     T7ShardStore,
@@ -112,6 +112,9 @@ def test_round_robin_job_order_interleaves_arms() -> None:
 
 
 def test_checkpoint_roundtrip_preserves_diagnostic_fields_across_resume(tmp_path) -> None:
+    from scripts.symptom_eval.t7_cli import _write_manifests
+
+    _write_manifests(str(tmp_path), "full", list(T7_ARMS), repeats=2, dry_run=True)  # reports need them
     store = T7ShardStore(str(tmp_path), "full", worker_id=0)
     rec = T7CheckpointRecord(
         status="done",
