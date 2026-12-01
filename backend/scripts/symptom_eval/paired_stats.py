@@ -50,9 +50,20 @@ def mcnemar_exact(a: Sequence[bool], b: Sequence[bool]) -> McNemarResult:
 
 
 def paired_bootstrap_diff(
-    a: Sequence[float], b: Sequence[float], seed: int, resamples: int = BOOTSTRAP_RESAMPLES
+    a: Sequence[float],
+    b: Sequence[float],
+    seed: int,
+    resamples: int = BOOTSTRAP_RESAMPLES,
+    confidence: float = 0.95,
 ) -> BootstrapResult:
     _require_pairs(a, b)
+    if not (0.0 < confidence < 1.0):
+        raise ValueError(f"confidence must be between 0 and 1, got {confidence!r}")
+    if confidence == 0.95:
+        low_q, high_q = _LOW_QUANTILE, _HIGH_QUANTILE
+    else:
+        alpha = 1.0 - confidence
+        low_q, high_q = alpha / 2.0, 1.0 - alpha / 2.0
     differences = [x - y for x, y in zip(a, b)]
     count = len(differences)
     rng = random.Random(seed)
@@ -60,10 +71,12 @@ def paired_bootstrap_diff(
         sum(differences[rng.randrange(count)] for _ in range(count)) / count
         for _ in range(resamples)
     )
+    low_idx = max(0, min(resamples - 1, int(low_q * resamples)))
+    high_idx = max(0, min(resamples - 1, int(high_q * resamples) - 1))
     return BootstrapResult(
         diff=sum(differences) / count,
-        low=means[int(_LOW_QUANTILE * resamples)],
-        high=means[int(_HIGH_QUANTILE * resamples) - 1],
+        low=means[low_idx],
+        high=means[high_idx],
         resamples=resamples,
         seed=seed,
     )

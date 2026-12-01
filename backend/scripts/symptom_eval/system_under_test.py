@@ -14,10 +14,11 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
 from graph.factory import get_graph_provider
+from llm.base import BaseLLMClient
 from llm.spend import InMemorySpendStore
 from llm.sync import run_sync
-from services.llm_agent import LLMAgent, build_guarded_client
 from scripts.symptom_eval.graph_capture import CapturingGraphProvider
+from services.llm_agent import LLMAgent, build_guarded_client
 
 
 @dataclass
@@ -31,6 +32,11 @@ class SystemTurnResult:
     cap_reached: bool = False
     tokens_used: int = 0
     complaint_name: str | None = None
+    conversation_ended: bool = False
+    parse_status: str | None = None
+    severity_line_was_last: bool | None = None
+    invalid_severity_coerced: bool = False
+    output_limit_reached: bool = False
 
 
 class SystemUnderTestPort(ABC):
@@ -66,13 +72,13 @@ def eval_system_model_label() -> str:
 
 
 class LiveLLMAgentAdapter(SystemUnderTestPort):
-    def __init__(self, graph_rag_provider: str = "off"):
+    def __init__(self, graph_rag_provider: str = "off", client: BaseLLMClient | None = None):
         os.environ["GRAPH_RAG_PROVIDER"] = graph_rag_provider
         # Evaluation runs must not depend on a random pick or write counters to the shared Redis.
         os.environ["LOAD_AWARE_ROUTING"] = "off"
         self._capturing_provider = CapturingGraphProvider(get_graph_provider())
         self._agent = LLMAgent(
-            client=build_guarded_client(eval_system_provider(), breaker=EVAL_BREAKER_ENABLED),
+            client=client or build_guarded_client(eval_system_provider(), breaker=EVAL_BREAKER_ENABLED),
             graph_provider=self._capturing_provider,
             spend_store=InMemorySpendStore(),
         )

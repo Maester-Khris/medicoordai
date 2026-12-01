@@ -37,20 +37,39 @@ def run_vignette_conversation(
                 cap_reached=result.cap_reached,
                 tokens_used=result.tokens_used,
                 complaint_name=result.complaint_name,
+                parse_status=result.parse_status,
+                severity_line_was_last=result.severity_line_was_last,
+                invalid_severity_coerced=result.invalid_severity_coerced,
+                output_limit_reached=result.output_limit_reached,
             )
         )
         history.append({"role": "user", "content": patient_message})
         history.append({"role": "assistant", "content": result.response_text})
 
-        if result.severity is not None:
+        if result.severity is not None or result.conversation_ended:
             return VignetteTranscript(
-                vignette_case_id=vignette.case_id, turns=turns,
-                final_severity=result.severity, final_reasoning=result.reasoning,
+                vignette_case_id=vignette.case_id,
+                turns=turns,
+                final_severity=result.severity,
+                final_reasoning=result.reasoning,
+                parse_status=result.parse_status,
+                severity_line_was_last=(
+                    result.severity_line_was_last if result.parse_status == "valid" else None
+                ),
+                invalid_severity_coerced=any(t.invalid_severity_coerced for t in turns),
+                output_limit_reached=any(t.output_limit_reached for t in turns),
             )
 
         patient_message = simulator.reply(vignette, result.response_text, turns)
 
+    last_status = turns[-1].parse_status if turns else None
     return VignetteTranscript(
-        vignette_case_id=vignette.case_id, turns=turns,
-        final_severity=None, final_reasoning=None,
+        vignette_case_id=vignette.case_id,
+        turns=turns,
+        final_severity=None,
+        final_reasoning=None,
+        parse_status=last_status,
+        severity_line_was_last=None,
+        invalid_severity_coerced=any(t.invalid_severity_coerced for t in turns),
+        output_limit_reached=any(t.output_limit_reached for t in turns),
     )
