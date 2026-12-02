@@ -13,8 +13,8 @@ export function resolveAnchor(
   return { ...CN_TOWER, source: 'default' }
 }
 
-export function useAnchor(gps: Coords | null) {
-  const [manualPin, setManualPin] = useState<{ lat: number; lng: number } | null>(null)
+export function useAnchor(gps: Coords | null, initialPin: { lat: number; lng: number } | null = null) {
+  const [manualPin, setManualPin] = useState<{ lat: number; lng: number } | null>(initialPin)
 
   const placePin = useCallback((lat: number, lng: number) => {
     setManualPin({ lat, lng })

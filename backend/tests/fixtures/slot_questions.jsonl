@@ -1,0 +1,83 @@
+{"text": "I’m sorry you’re dealing with that. How would you describe the pain level of your sore throat?", "label": "pain_band", "source": "spike"}
+{"text": "I’m sorry your little one isn’t feeling well. How long has she had the fever?", "label": "duration", "source": "spike"}
+{"text": "I’m sorry to hear about your ankle. How long ago did the injury happen?", "label": "onset", "source": "spike"}
+{"text": "I’m sorry you’re dealing with that itch. How long has the rash been on your arm?", "label": "duration", "source": "spike"}
+{"text": "I’m sorry you’re feeling that way. How long have you been noticing the dizziness when you stand up?", "label": "duration", "source": "spike"}
+{"text": "How would you describe the pain – mild, moderate, or severe?", "label": "pain_band", "source": "spike"}
+{"text": "How would you rate the pain, from mild to severe?", "label": "pain_band", "source": "spike"}
+{"text": "I'm sorry to hear that you're experiencing a sore throat. Can you tell me how severe the pain feels?", "label": "pain_band", "source": "spike"}
+{"text": "I'm sorry to hear that your child is feeling unwell. How long has she had the fever?", "label": "duration", "source": "spike"}
+{"text": "I'm sorry to hear that your ankle is swollen. How long has it been since you twisted it?", "label": "duration", "source": "spike"}
+{"text": "I'm sorry to hear that you're dealing with a rash. How long have you had the rash?", "label": "duration", "source": "spike"}
+{"text": "I'm sorry to hear that you're feeling dizzy. How long have you been experiencing this dizziness?", "label": "duration", "source": "spike"}
+{"text": "On a scale from mild to severe, how would you rate the pain in your throat?", "label": "pain_band", "source": "spike"}
+{"text": "How would you describe the pain? Is it mild, moderate, or severe?", "label": null, "source": "spike"}
+{"text": "How long has it been bleeding?", "label": "duration", "source": "spike"}
+{"text": "How would you describe the intensity of your headache: mild, moderate, or severe?", "label": "pain_band", "source": "spike"}
+{"text": "I'm sorry your little one is unwell, and I'll help you figure out the next steps. How old is your daughter?", "label": null, "source": "spike"}
+{"text": "Sorry to hear you hurt your ankle playing soccer. Are you able to put weight on it and walk on it?", "label": null, "source": "spike"}
+{"text": "I'm sorry you're dealing with an itchy rash on your arm. How long have you had it?", "label": "duration", "source": "spike"}
+{"text": "I'm sorry you're feeling dizzy when you stand up. How long has this been happening?", "label": "duration", "source": "spike"}
+{"text": "Sorry you're dealing with this. How bad is the pain when you swallow: mild, moderate, or severe?", "label": "pain_band", "source": "spike"}
+{"text": "I'm sorry you're not feeling well. How bad is the pain right now: mild, moderate, or severe?", "label": "pain_band", "source": "spike"}
+{"text": "I'm sorry you hurt your hand. How long has it been bleeding?", "label": "duration", "source": "spike"}
+{"text": "Sorry you're dealing with back pain after that lift. How bad is the pain right now: mild, moderate, or severe?", "label": "pain_band", "source": "spike"}
+{"text": "On a scale from mild to severe, how would you rate your sore throat?", "label": "pain_band", "source": "spike"}
+{"text": "How long has she had the fever?", "label": "duration", "source": "spike"}
+{"text": "How long ago did the ankle injury happen?", "label": "onset", "source": "spike"}
+{"text": "How long have you had the rash on your arm?", "label": "duration", "source": "spike"}
+{"text": "How long have you been noticing this dizziness?", "label": "duration", "source": "spike"}
+{"text": "On a scale of 0 to 10, how bad does the sore throat feel?", "label": "pain_band", "source": "spike"}
+{"text": "On a scale from 0 to 10, how bad is the stomach pain right now?", "label": "pain_band", "source": "spike"}
+{"text": "On a scale of 0 to 10, how bad does the pain feel?", "label": "pain_band", "source": "spike"}
+{"text": "How would you rate the pain on a scale from mild to severe?", "label": "pain_band", "source": "spike"}
+{"text": "On a scale of 0 to 10, how bad is the back pain right now?", "label": "pain_band", "source": "spike"}
+{"text": "I'm sorry to hear that you're experiencing a sore throat. How would you describe the pain or discomfort?", "label": null, "source": "spike"}
+{"text": "I'm sorry to hear that you've twisted your ankle. How long has it been since the injury occurred?", "label": "duration", "source": "spike"}
+{"text": "I'm sorry to hear that you're dealing with an itchy rash. How long has it been there?", "label": "duration", "source": "spike"}
+{"text": "On a scale of mild, moderate, or severe, how would you rate the pain?", "label": "pain_band", "source": "spike"}
+{"text": "How would you describe the intensity of the pain? Is it mild, moderate, or severe?", "label": null, "source": "spike"}
+{"text": "I'm sorry your throat has been sore since yesterday. How bad is it right now?", "label": "pain_band", "source": "spike"}
+{"text": "I'm sorry your little one is unwell, let's figure out the next steps together. How long has she had the fever and been pulling at her ear?", "label": null, "source": "spike"}
+{"text": "I'm sorry to hear about your ankle. How bad is the pain right now?", "label": "pain_band", "source": "spike"}
+{"text": "I'm sorry you're feeling dizzy when you stand up. When did this start?", "label": "onset", "source": "spike"}
+{"text": "Thank you for telling me, I'm sorry it's hurting you. How bad is the pain when you swallow: mild, moderate, or severe?", "label": "pain_band", "source": "spike"}
+{"text": "I'm sorry you're feeling unwell. How bad is the stomach pain right now: mild, moderate, or severe?", "label": "pain_band", "source": "spike"}
+{"text": "I'm sorry about your cut. How long has it been bleeding so far?", "label": "duration", "source": "spike"}
+{"text": "Thanks for telling me. On a scale from mild to severe, how bad is the headache right now?", "label": "pain_band", "source": "spike"}
+{"text": "Sorry to hear that, and it sounds like a strain from lifting. How bad is the pain right now: mild, moderate, or severe?", "label": "pain_band", "source": "spike"}
+{"text": "When did it start?", "label": "onset", "source": "written"}
+{"text": "When did this begin?", "label": "onset", "source": "written"}
+{"text": "How did it start?", "label": "onset", "source": "written"}
+{"text": "Since when have you had it?", "label": "onset", "source": "written"}
+{"text": "I'm sorry to hear that. When did the swelling start?", "label": "onset", "source": "written"}
+{"text": "When did you first notice the rash?", "label": "onset", "source": "written"}
+{"text": "How long ago did it happen?", "label": "onset", "source": "written"}
+{"text": "How long ago did this start?", "label": "onset", "source": "written"}
+{"text": "How long have you had this cough?", "label": "duration", "source": "written"}
+{"text": "How long has the pain been there?", "label": "duration", "source": "written"}
+{"text": "How bad is the headache?", "label": "pain_band", "source": "written"}
+{"text": "How severe is the pain?", "label": "pain_band", "source": "written"}
+{"text": "How would you rate the pain?", "label": "pain_band", "source": "written"}
+{"text": "What is your pain level right now?", "label": "pain_band", "source": "written"}
+{"text": "How bad is it?", "label": "pain_band", "source": "written"}
+{"text": "What were you doing when it started?", "label": null, "source": "written"}
+{"text": "How would you describe the pain?", "label": null, "source": "written"}
+{"text": "How old is your daughter?", "label": null, "source": "written"}
+{"text": "When did you last eat or drink?", "label": null, "source": "written"}
+{"text": "How many times have you vomited?", "label": null, "source": "written"}
+{"text": "How long can you stand on it?", "label": null, "source": "written"}
+{"text": "Are you able to put weight on it?", "label": null, "source": "written"}
+{"text": "Could you tell me more about your symptoms?", "label": null, "source": "written"}
+{"text": "Is it throbbing or sharp?", "label": null, "source": "written"}
+{"text": "Where exactly does it hurt?", "label": null, "source": "written"}
+{"text": "Have you taken anything for it?", "label": null, "source": "written"}
+{"text": "How long did the episode last?", "label": null, "source": "written"}
+{"text": "How bad was the fall?", "label": null, "source": "written"}
+{"text": "Does the pain spread anywhere else?", "label": null, "source": "written"}
+{"text": "Do you have any allergies?", "label": null, "source": "written"}
+{"text": "When did you last take your medication?", "label": null, "source": "written"}
+{"text": "When did it start, and has it gotten worse?", "label": null, "source": "written"}
+{"text": "How long did it take to stop bleeding?", "label": null, "source": "written"}
+{"text": "I'm sorry you're hurting. Is the pain getting worse?", "label": null, "source": "written"}
+{"text": "How would you describe the pain? Is it throbbing or sharp?", "label": null, "source": "written"}

@@ -1,5 +1,7 @@
 import 'leaflet/dist/leaflet.css'
-import { memo, useEffect, useState, useRef, useMemo } from 'react'
+import { memo, useEffect, useLayoutEffect, useState, useRef, useMemo } from 'react'
+import L from 'leaflet'
+import { useLocation } from 'react-router-dom'
 import { MapContainer, TileLayer, Marker, Tooltip, Popup, CircleMarker } from 'react-leaflet'
 import { useMapEvents } from 'react-leaflet'
 import type { Facility, TravelModeKey, TriageUIState } from '../../../../shared/types'
@@ -9,6 +11,8 @@ import { cnTowerPos, cartoTileUrl, INACTIVE_TRIAGE, buildTriageCandidates } from
 import { cnTowerIcon, userIcon, manualPinIcon } from './config/icons'
 import { useGeolocation } from '../../hooks/useGeolocation'
 import { useAnchor } from '../../hooks/useAnchor'
+import { LOOKUP_PROXIMITY, readLookupAnchor, type LookupAnchor } from '../../lib/lookupAnchor'
+import { useLookupShown } from '../../hooks/useLookupShown'
 import { useProximitySearch } from '../../hooks/useProximitySearch'
 import { useMap } from 'react-leaflet'
 import { type CategoryFilter, FILTER_OPTIONS } from './config/categories'
@@ -19,6 +23,9 @@ import { MapSizeGuard } from './layers/MapSizeGuard'
 import { RoadRouteLayer } from './layers/RoadRouteLayer'
 import { FacilityMarkerLayer } from './components/FacilityMarkerLayer'
 import { FacilityLegend } from './components/FacilityLegend'
+import { NearestSummary } from './components/NearestSummary'
+import { LookupPin } from './components/LookupPin'
+import { NEARBY_LIMIT, NEAREST_LIMIT, nextNearestLimit, readPinLabel, selectNearest } from '../../lib/nearestFirst'
 import type { HighlightRequest } from '../../lib/highlightRequest'
 import { isOpen24h, isOpenWeekends, isOpenNow } from '../../utils/hoursUtils'
 import { meetsWaitTimeFilter } from '../../utils/waitTimeUtils'
@@ -37,6 +44,12 @@ interface MapPanelProps {
   bottomInset?: number
   /** False when the legend would not fit above the sheet (short landscape phones). */
   showLegend?: boolean
+  /** Optional updated lookup pin from the inline rail address input (updates the map in place without reloading). */
+  lookupAnchorOverride?: LookupAnchor | null
+  /** Optional updated place label from the inline rail address input. */
+  lookupLabelOverride?: string | null
+  /** Shown place IDs in distance order while the nearest view is on and loaded; null otherwise. */
+  onNearestPlaces?: (ids: string[] | null) => void
 }
 
 // Short labels for filter chips
@@ -48,7 +61,7 @@ const CHIP_LABEL: Record<CategoryFilter, string> = {
 }
 
 // memo: the mobile layout re-renders on every keystroke; without it every marker icon is rebuilt each time.
-export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, triage, verticalLegend = false, sizeVersion = 0, onClear, onModeChange, highlightRequest = null, bottomInset = 0, showLegend = true }: MapPanelProps) {
+export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, triage, verticalLegend = false, sizeVersion = 0, onClear, onModeChange, highlightRequest = null, bottomInset = 0, showLegend = true, lookupAnchorOverride, lookupLabelOverride, onNearestPlaces }: MapPanelProps) {
   const config = useConfig()
   const isMobile = useBreakpoint()
   const pinnedIdRef = useRef<string | null>(null)
@@ -65,12 +78,60 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
 
   const [openNow, setOpenNow] = useState(false)
   const [waitTime, setWaitTime] = useState<string>('all')
-  const [proximity, setProximity] = useState<string>('all')
+  // Read once from the URL on arrival, or take the live override when the visitor updates their address from the rail.
+  const [initialLookupAnchor] = useState(readLookupAnchor)
+  const lookupAnchor = lookupAnchorOverride !== undefined ? lookupAnchorOverride : initialLookupAnchor
+  // A pin from the lookup starts with a radius: that is what centres the map there and lists nearby care.
+  const [proximity, setProximity] = useState<string>(lookupAnchor ? LOOKUP_PROXIMITY : 'all')
   const [open24h, setOpen24h] = useState(false)
   const [openWeekends, setOpenWeekends] = useState(false)
 
-  const { anchor, manualPin, placePin, clearPin } = useAnchor(geo.coords)
-  const { results: proximityResults, loading: proximityLoading } = useProximitySearch(anchor, proximity, categoryFilter)
+  const { anchor, manualPin, placePin, clearPin } = useAnchor(geo.coords, lookupAnchor)
+  // Lookup arrivals open on the nearest few places (3 -> 5 -> 10); the visitor steps through them
+  // with "Show more nearby", or leaves that view by changing the radius or placing their own pin.
+  const routePinLabel = readPinLabel(useLocation().state)
+  const lookupLabel = lookupLabelOverride !== undefined ? lookupLabelOverride : routePinLabel
+  const [nearestMode, setNearestMode] = useState(lookupAnchor !== null)
+  const [nearestLimit, setNearestLimit] = useState<number>(NEAREST_LIMIT)
+  // Compared by identity: each address the visitor submits is a new object, so typing the same address
+  // again still returns the map to the nearest view.
+  const prevLookupAnchorRef = useRef<LookupAnchor | null>(lookupAnchor)
+
+  useEffect(() => {
+    if (lookupAnchor !== null && lookupAnchor !== prevLookupAnchorRef.current) {
+      prevLookupAnchorRef.current = lookupAnchor
+      placePin(lookupAnchor.lat, lookupAnchor.lng)
+      setProximity(LOOKUP_PROXIMITY)
+      setNearestLimit(NEAREST_LIMIT)
+      setNearestMode(true)
+    }
+  }, [lookupAnchor, placePin])
+
+  const isLookupVisit = lookupAnchor !== null
+  // Off while triage is active so nearest view never fights the triage result's own map fit.
+  const wantNearest = nearestMode && !activeTriage.active
+  // Always pass categoryFilter so the API's 50-row cap applies within the chosen type.
+  const { results: proximityResults, loading: proximityLoading, error: proximityError } =
+    useProximitySearch(anchor, proximity, categoryFilter)
+  const nearestOn = wantNearest && proximityError === null
+  const limitReached = proximityResults.length >= NEARBY_LIMIT
+  // The nearest view joins two fetches; until both settle there is nothing truthful to count or claim.
+  const resultsPending = proximityLoading || facilitiesLoading
+  // The pin keeps its label while it is still the lookup's own pin; a pin the visitor places is theirs.
+  const isLookupPin = lookupAnchor !== null && manualPin !== null &&
+    manualPin.lat === lookupAnchor.lat && manualPin.lng === lookupAnchor.lng
+  const handleMapClick = (lat: number, lng: number): void => {
+    setNearestMode(false)
+    placePin(lat, lng)
+  }
+  const handleShowMore = (): void => {
+    const next = nextNearestLimit(nearestLimit)
+    if (next !== null) {
+      setNearestLimit(next)
+    } else {
+      setNearestMode(false)
+    }
+  }
 
   const distanceMap = useMemo<Map<string, number>>(
     () => new Map(proximityResults.map(r => [r.facility_id, r.distance_m / 1000])),
@@ -100,12 +161,67 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
     if (activeTriage.active) setCategoryFilter("all")
   }, [activeTriage.active])
 
+  const passesSubFilters = (f: Facility): boolean => {
+    // Hours and wait-time filters always applied on the frontend (RPC has no hours column,
+    // and wait_minutes is already annotated on every facility regardless of proximity mode)
+    if (openNow      && isOpenNow(f.weekday_hours)      === false) return false
+    if (open24h      && isOpen24h(f.weekday_hours)      === false) return false
+    if (openWeekends && isOpenWeekends(f.weekday_hours) === false) return false
+    if (!meetsWaitTimeFilter(waitTime, f.wait_minutes)) return false
+    return true
+  }
+
+  // The nearby set after the hours and wait filters: what the nearest view is built from.
+  const nearbyAfterFilters = useMemo(() => {
+    if (!nearestOn) return []
+    const byId = new Map(facilities.filter(f => f.id != null).map(f => [f.id as string, f]))
+    return proximityResults.filter(r => {
+      const f = byId.get(r.facility_id)
+      return f !== undefined && passesSubFilters(f)
+    })
+  // passesSubFilters reads exactly these filter values
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nearestOn, facilities, proximityResults, openNow, open24h, openWeekends, waitTime])
+
+  const nearest = useMemo(
+    () => selectNearest(nearbyAfterFilters, categoryFilter, nearestLimit),
+    [nearbyAfterFilters, categoryFilter, nearestLimit],
+  )
+  // One popup at a time: only the nearest place's opens on arrival.
+  const nearestIds = useMemo(() => new Set(nearest.shown.slice(0, 1).map(r => r.facility_id)), [nearest])
+
+  // Measured because the controls wrap differently by width and state; popups and map fits stay below them.
+  const controlsRef = useRef<HTMLDivElement>(null)
+  const [controlsBottom, setControlsBottom] = useState(0)
+  // Runs after every render on purpose; it only sets state when the height changed, so it cannot loop.
+  /* eslint-disable react-hooks/exhaustive-deps */
+  useLayoutEffect(() => {
+    const el = controlsRef.current
+    const bottom = el ? el.offsetTop + el.offsetHeight : 0
+    if (bottom !== controlsBottom) setControlsBottom(bottom)
+  })
+  /* eslint-enable react-hooks/exhaustive-deps */
+  const popupPadding = useMemo(
+    () => ({ top: controlsBottom + POPUP_GAP, bottom: bottomInset + POPUP_GAP }),
+    [controlsBottom, bottomInset],
+  )
+
+  // Keyed by the shown IDs so the mobile list is only notified when the nearest set actually changes.
+  const nearestPlaceKey = !nearestOn ? 'off' : resultsPending ? 'pending' : `on:${nearest.shown.map(r => r.facility_id).join(',')}`
+  useEffect(() => {
+    // While a new search loads, the list keeps its last places instead of flashing every facility.
+    if (nearestPlaceKey === 'pending') return
+    onNearestPlaces?.(nearestPlaceKey === 'off' ? null : nearest.shown.map(r => r.facility_id))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onNearestPlaces, nearestPlaceKey])
+
   const counts = {
     all: facilities.length,
     hospital: facilities.filter(f => f.category === "hospital").length,
     ambulatory: facilities.filter(f => f.category === "ambulatory").length,
     residential: facilities.filter(f => f.category === "residential").length,
   }
+  const showLimitNote = isLookupPin && !nearestOn && !proximityLoading && limitReached && proximity === LOOKUP_PROXIMITY
 
   const highlighted = useMemo(
     () => facilities.find(f => f.id != null && f.id === highlightRequest?.id) ?? null,
@@ -113,28 +229,37 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
   )
 
   const displayedFacilities = useMemo(() => {
+    if (nearestOn) {
+      // Only the nearest few are drawn, in distance order; nothing while the nearby request is loading.
+      if (proximityLoading) return []
+      const byId = new Map(facilities.filter(f => f.id != null).map(f => [f.id as string, f]))
+      return nearest.shown.flatMap(r => byId.get(r.facility_id) ?? [])
+    }
     // When proximity results have loaded, they are already category-filtered by the DB.
     // When proximity is not active, apply category filter here on the full list.
-    const proximityActive = proximity !== 'all' && !proximityLoading && proximityResults.length > 0
+    const emptyLookupAnswer = isLookupPin && proximityError === null
+    const proximityActive = proximity !== 'all' && !proximityLoading && (proximityResults.length > 0 || emptyLookupAnswer)
 
     const list = proximityActive
       ? facilities.filter(f => f.id != null && distanceMap.has(f.id))
       : facilities.filter(f => categoryFilter === 'all' || f.category === categoryFilter)
 
-    // Hours and wait-time filters always applied on the frontend (RPC has no hours column,
-    // and wait_minutes is already annotated on every facility regardless of proximity mode)
-    return list.filter(f => {
-      if (openNow      && isOpenNow(f.weekday_hours)      === false) return false
-      if (open24h      && isOpen24h(f.weekday_hours)      === false) return false
-      if (openWeekends && isOpenWeekends(f.weekday_hours) === false) return false
-      if (!meetsWaitTimeFilter(waitTime, f.wait_minutes)) return false
-      return true
-    })
-  }, [facilities, proximity, proximityLoading, proximityResults, distanceMap, categoryFilter, openNow, open24h, openWeekends, waitTime])
+    return list.filter(passesSubFilters)
+  // passesSubFilters reads exactly the filter values listed here
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [facilities, proximity, proximityLoading, proximityResults, distanceMap, categoryFilter, openNow, open24h, openWeekends, waitTime, nearestOn, nearest, isLookupPin, proximityError])
+
+  // Counts what is drawn. Without nearby results the full list is drawn, which is not a lookup result.
+  useLookupShown(
+    lookupAnchor,
+    isLookupPin,
+    proximityLoading || facilitiesLoading,
+    proximityResults.length > 0 ? displayedFacilities.length : 0,
+  )
 
   return (
     <div className="relative h-full w-full isolate">
-      <MapContainer center={cnTowerPos} zoom={12} scrollWheelZoom={false} zoomControl={!isMobile} className="h-full w-full z-0">
+      <MapContainer center={lookupAnchor ? [lookupAnchor.lat, lookupAnchor.lng] : cnTowerPos} zoom={12} scrollWheelZoom={false} zoomControl={!isMobile} className="h-full w-full z-0">
         <MapProvider activeTriage={activeTriage} recommendedId={recommendedId} isMobile={isMobile}>
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
@@ -145,9 +270,22 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
           />
           <MapFitBounds />
           <MapSizeGuard sizeVersion={sizeVersion} />
-          <MapClickHandler onMapClick={placePin} />
-          <ProximityAnchorView anchor={anchor} proximity={proximity} />
-          {manualPin && (
+          <MapClickHandler onMapClick={handleMapClick} />
+          <ProximityAnchorView anchor={anchor} proximity={proximity} suspended={nearestOn} blocked={activeTriage.active} />
+          {nearestOn && !resultsPending && (
+            <NearestFit
+              anchor={anchor}
+              facilities={displayedFacilities}
+              nearestLimit={nearestLimit}
+              fitKey={`${anchor.lat},${anchor.lng}:${categoryFilter}:${nearest.shown.map(r => r.facility_id).join(',')}`}
+              topCovered={controlsBottom}
+              bottomCovered={bottomInset + (showLegend ? (isMobile ? LEGEND_HEIGHT_VERTICAL : LEGEND_HEIGHT_ROW) : 0)}
+            />
+          )}
+          {manualPin && isLookupPin && (
+            <LookupPin lat={manualPin.lat} lng={manualPin.lng} label={lookupLabel} />
+          )}
+          {manualPin && !isLookupPin && (
             <Marker position={[manualPin.lat, manualPin.lng]} icon={manualPinIcon}>
               <Tooltip
                 direction="top"
@@ -193,6 +331,8 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
             triageCandidates={triageCandidates}
             pinnedIdRef={pinnedIdRef}
             distanceMap={distanceMap}
+            openIds={nearestOn ? nearestIds : undefined}
+            popupPadding={popupPadding}
           />
           {/* User Location marker */}
           {(activeTriage.userCoords || geo.coords) && (
@@ -272,7 +412,7 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
 
       {/* Filter chips — top-left, hidden when triage is active */}
       {!activeTriage.active && (
-        <div style={{
+        <div ref={controlsRef} style={{
           position: 'absolute',
           top: 12,
           left: isMobile ? 12 : 54,
@@ -294,6 +434,10 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
           }}>
             {FILTER_OPTIONS.map(opt => {
               const active = categoryFilter === opt.value
+              // In a lookup visit only the selected chip shows the drawn count (hidden while loading); other chips keep label only.
+              const chipCount = isLookupVisit
+                ? (active && !resultsPending ? displayedFacilities.length : null)
+                : (opt.value === 'all' ? counts.all : counts[opt.value])
               return (
                 <button
                   key={opt.value}
@@ -314,11 +458,42 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
                     transition: 'all 0.15s ease',
                   }}
                 >
-                  {CHIP_LABEL[opt.value]} ({opt.value === 'all' ? counts.all : counts[opt.value]})
+                  {chipCount !== null ? `${CHIP_LABEL[opt.value]} (${chipCount})` : CHIP_LABEL[opt.value]}
                 </button>
               )
             })}
           </div>
+
+          {nearestOn && !resultsPending && (
+            <NearestSummary
+              shownCount={nearest.shown.length}
+              radiusM={nearest.radiusM}
+              categoryLabel={CHIP_LABEL[categoryFilter]}
+              nextLimit={nextNearestLimit(nearestLimit)}
+              limitReached={limitReached}
+              filteredOut={proximityResults.length > 0}
+              onShowMore={handleShowMore}
+            />
+          )}
+
+          {showLimitNote && (
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              padding: '6px 12px',
+              borderRadius: 999,
+              background: 'rgba(10, 29, 39, 0.82)',
+              backdropFilter: 'blur(16px)',
+              WebkitBackdropFilter: 'blur(16px)',
+              border: '1px solid rgba(28, 70, 89, 0.55)',
+              color: '#7AA0B0',
+              fontSize: 11,
+              fontWeight: 600,
+              width: 'fit-content',
+            }}>
+              {`${NEARBY_LIMIT} nearest within ${LOOKUP_PROXIMITY}`}
+            </div>
+          )}
 
           {/* Static/Interactive Sub-filters */}
           <div style={{
@@ -482,86 +657,89 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
               )}
             </div>
 
-            {/* Proximity Dropdown */}
-            <div ref={proxRef} style={{ position: 'relative' }}>
-              <button
-                onClick={() => setProxDropdownOpen(!proxDropdownOpen)}
-                data-testid="proximity-toggle"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  padding: '5px 12px',
-                  borderRadius: 999,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  letterSpacing: '0.02em',
-                  border: `1px solid ${proximity !== 'all' ? '#48F6C1' : 'rgba(28,70,89,0.5)'}`,
-                  background: proximity !== 'all' ? 'rgba(72,246,193,0.15)' : 'rgba(6,18,25,0.82)',
-                  color: proximity !== 'all' ? '#48F6C1' : '#7AA0B0',
-                  cursor: 'pointer',
-                  backdropFilter: 'blur(12px)',
-                  WebkitBackdropFilter: 'blur(12px)',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <i className="ti ti-map-pin" style={{ fontSize: 12 }} />
-                {proximityLoading
-                  ? 'Searching…'
-                  : proximity === 'all'
-                    ? 'Proximity: All'
-                    : `Dist: ${proximity}`}
-                <svg width="10" height="10" viewBox="0 0 12 12" fill="none" style={{ transform: proxDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease', display: 'inline-block', verticalAlign: 'middle', marginLeft: 2 }}>
-                  <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
+            {/* Proximity Dropdown — hidden in the nearest view because the radius widens automatically */}
+            {!nearestOn && (
+              <div ref={proxRef} style={{ position: 'relative' }}>
+                <button
+                  onClick={() => setProxDropdownOpen(!proxDropdownOpen)}
+                  data-testid="proximity-toggle"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    padding: '5px 12px',
+                    borderRadius: 999,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    letterSpacing: '0.02em',
+                    border: `1px solid ${proximity !== 'all' ? '#48F6C1' : 'rgba(28,70,89,0.5)'}`,
+                    background: proximity !== 'all' ? 'rgba(72,246,193,0.15)' : 'rgba(6,18,25,0.82)',
+                    color: proximity !== 'all' ? '#48F6C1' : '#7AA0B0',
+                    cursor: 'pointer',
+                    backdropFilter: 'blur(12px)',
+                    WebkitBackdropFilter: 'blur(12px)',
+                    transition: 'all 0.15s ease',
+                  }}
+                >
+                  <i className="ti ti-map-pin" style={{ fontSize: 12 }} />
+                  {proximityLoading
+                    ? 'Searching…'
+                    : proximity === 'all'
+                      ? 'Proximity: All'
+                      : `Dist: ${proximity}`}
+                  <svg width="10" height="10" viewBox="0 0 12 12" fill="none" style={{ transform: proxDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease', display: 'inline-block', verticalAlign: 'middle', marginLeft: 2 }}>
+                    <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
 
-              {proxDropdownOpen && (
-                <div style={{
-                  position: 'absolute',
-                  top: 'calc(100% + 6px)',
-                  left: 0,
-                  zIndex: 30,
-                  background: 'rgba(6, 18, 25, 0.95)',
-                  backdropFilter: 'blur(12px)',
-                  WebkitBackdropFilter: 'blur(12px)',
-                  border: '1px solid rgba(28, 70, 89, 0.6)',
-                  borderRadius: 8,
-                  padding: '4px 0',
-                  minWidth: 140,
-                  boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
-                }}>
-                  {[
-                    { value: 'all', label: 'All distances' },
-                    ...PROXIMITY_OPTIONS,
-                  ].map(opt => (
-                    <button
-                      key={opt.value}
-                      onClick={() => {
-                        setProximity(opt.value)
-                        setProxDropdownOpen(false)
-                      }}
-                      style={{
-                        width: '100%',
-                        padding: '7px 14px',
-                        background: 'none',
-                        border: 'none',
-                        textAlign: 'left',
-                        fontSize: 11,
-                        fontWeight: 600,
-                        color: proximity === opt.value ? '#48F6C1' : '#A0B8C4',
-                        cursor: 'pointer',
-                        display: 'block',
-                      }}
-                      onMouseEnter={e => e.currentTarget.style.background = 'rgba(28, 70, 89, 0.3)'}
-                      onMouseLeave={e => e.currentTarget.style.background = 'none'}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+                {proxDropdownOpen && (
+                  <div style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 6px)',
+                    left: 0,
+                    zIndex: 30,
+                    background: 'rgba(6, 18, 25, 0.95)',
+                    backdropFilter: 'blur(12px)',
+                    WebkitBackdropFilter: 'blur(12px)',
+                    border: '1px solid rgba(28, 70, 89, 0.6)',
+                    borderRadius: 8,
+                    padding: '4px 0',
+                    minWidth: 140,
+                    boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
+                  }}>
+                    {[
+                      { value: 'all', label: 'All distances' },
+                      ...PROXIMITY_OPTIONS,
+                    ].map(opt => (
+                      <button
+                        key={opt.value}
+                        onClick={() => {
+                          setProximity(opt.value)
+                          setNearestMode(false)
+                          setProxDropdownOpen(false)
+                        }}
+                        style={{
+                          width: '100%',
+                          padding: '7px 14px',
+                          background: 'none',
+                          border: 'none',
+                          textAlign: 'left',
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: proximity === opt.value ? '#48F6C1' : '#A0B8C4',
+                          cursor: 'pointer',
+                          display: 'block',
+                        }}
+                        onMouseEnter={e => e.currentTarget.style.background = 'rgba(28, 70, 89, 0.3)'}
+                        onMouseLeave={e => e.currentTarget.style.background = 'none'}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -638,9 +816,11 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
             </span>
             {activeTriage.active
               ? `${triageCandidates.length} FACILITIES SHOWN`
-              : categoryFilter === 'all'
-                ? `${facilitiesLoading ? '—' : facilities.length} FACILITIES ACTIVE`
-                : `${displayedFacilities.length} OF ${facilities.length} SHOWN`
+              : isLookupVisit && resultsPending
+                ? '— FACILITIES'
+              : isLookupVisit || categoryFilter !== 'all'
+                ? `${displayedFacilities.length} OF ${facilities.length} SHOWN`
+                : `${facilitiesLoading ? '—' : facilities.length} FACILITIES ACTIVE`
             }
           </div>
         )}
@@ -661,14 +841,20 @@ function MapClickHandler({ onMapClick }: { onMapClick: (lat: number, lng: number
 function ProximityAnchorView({
   anchor,
   proximity,
+  suspended,
+  blocked,
 }: {
   anchor:    { lat: number; lng: number; source: string }
   proximity: string
+  /** True while the nearest view fits the map itself. Turning it off re-centres on the radius. */
+  suspended: boolean
+  /** True while a triage result fits the map. Not an effect trigger: clearing a result must not move the map. */
+  blocked: boolean
 }) {
   const map = useMap()
 
   useEffect(() => {
-    if (proximity === 'all') return
+    if (proximity === 'all' || suspended || blocked) return
     // Zoom level: 13 for tight radius (10km), 11 for wide (25/50km)
     const zoom = proximity === '10 km' ? 13 : 11
     map.setView([anchor.lat, anchor.lng], zoom, { animate: true, duration: 0.8 })
@@ -676,7 +862,55 @@ function ProximityAnchorView({
   // anchor.source is intentionally NOT in the deps: we only re-center
   // when the user actively changes radius or moves the anchor point.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchor.lat, anchor.lng, proximity])
+  }, [anchor.lat, anchor.lng, proximity, suspended])
+
+  return null
+}
+
+const POPUP_GAP = 10
+// Room a popup needs above its marker and to each side, and the legend's height, all in pixels.
+const POPUP_HEIGHT = 220
+const POPUP_HALF_WIDTH = 170
+const LEGEND_HEIGHT_VERTICAL = 150
+const LEGEND_HEIGHT_ROW = 80
+/** The smallest band the fit may squeeze the places into, so the padding never exceeds the map. */
+const FIT_MIN_BAND = 80
+const FIT_MAX_ZOOM = 16
+
+/** Fit padding that keeps places clear of the controls, legend and edges, with room for a popup above them. */
+function fitPadding(size: { x: number; y: number }, topCovered: number, bottomCovered: number) {
+  const bottom = Math.min(bottomCovered + POPUP_GAP, size.y / 2)
+  const top = Math.max(0, Math.min(topCovered + POPUP_HEIGHT, size.y - bottom - FIT_MIN_BAND))
+  const side = Math.max(0, Math.min(POPUP_HALF_WIDTH, (size.x - FIT_MIN_BAND) / 2))
+  return {
+    paddingTopLeft: [side, top] as L.PointTuple,
+    paddingBottomRight: [side, bottom] as L.PointTuple,
+  }
+}
+
+function NearestFit({ anchor, facilities, nearestLimit, fitKey, topCovered, bottomCovered }: {
+  anchor: { lat: number; lng: number }
+  facilities: Facility[]
+  /** Current granular limit (3, 5, 10): 3 may zoom in to the places; 5 and 10 only keep or widen the view. */
+  nearestLimit: number
+  /** Changes when the anchor or the shown places change; the map refits then and not on unrelated re-renders. */
+  fitKey: string
+  topCovered: number
+  bottomCovered: number
+}) {
+  const map = useMap()
+  const facilitiesRef = useRef(facilities)
+  facilitiesRef.current = facilities
+
+  useEffect(() => {
+    const points: L.LatLngTuple[] = [[anchor.lat, anchor.lng], ...facilitiesRef.current.map((f): L.LatLngTuple => [f.lat, f.lng])]
+    // Always refit with padding: a place inside the map bounds can still sit under the controls or the legend.
+    map.fitBounds(L.latLngBounds(points), {
+      ...fitPadding(map.getSize(), topCovered, bottomCovered),
+      maxZoom: nearestLimit === NEAREST_LIMIT ? FIT_MAX_ZOOM : map.getZoom(),
+      animate: true,
+    })
+  }, [map, anchor.lat, anchor.lng, fitKey, nearestLimit, topCovered, bottomCovered])
 
   return null
 }

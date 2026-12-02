@@ -1,4 +1,5 @@
 from typing import Literal
+import unicodedata
 from enum import Enum
 from uuid import UUID
 from datetime import datetime
@@ -54,11 +55,31 @@ class MessageBase(BaseModel):
     created_at: datetime
 
 
+SlotType = Literal["pain_band", "duration", "onset"]
+
+
+class AnswerOption(BaseModel):
+    id:    str
+    label: str
+    text:  str
+
+
+class AnswerQuestion(BaseModel):
+    slot_type: SlotType
+    options:   list[AnswerOption]
+
+
+class TappedAnswer(BaseModel):
+    slot_type: SlotType
+    option_id: str
+
+
 class SendMessageRequest(BaseModel):
     session_id: UUID
     content:    str = Field(..., min_length=1, max_length=4000)
     lat:        float | None = None
     lng:        float | None = None
+    answer:     TappedAnswer | None = None
 
 
 class FacilityCandidate(BaseModel):
@@ -76,6 +97,22 @@ class TriageResult(BaseModel):
     reasoning:            str
     recommended_facility: FacilityCandidate | None = None
     nearby_facilities:    list[FacilityCandidate] = []
+
+
+class SummaryEvidence(BaseModel):
+    quote:       str
+    source:      str
+    source_url:  str | None = None
+    source_note: str | None = None
+    claim:       str
+    element_id:  str
+
+
+class SituationSummary(BaseModel):
+    kind:     Literal["verified", "fallback"]
+    severity: Severity
+    evidence: list[SummaryEvidence]
+    closing:  str
 
 
 class CreateSessionRequest(BaseModel):
@@ -134,6 +171,25 @@ class AppConfig(BaseModel):
     downtown_fallback: LatLng
     modes_enabled:     list[Literal["car", "bike", "bus", "walk"]]
     routes_up_front:   int = 1
+    lookup_enabled:    bool = False
+
+
+class GeocodeRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=120)
+
+    @field_validator("text")
+    @classmethod
+    def _clean(cls, value: str) -> str:
+        value = value.strip()
+        if not value or any(unicodedata.category(c) == "Cc" for c in value):
+            raise ValueError("text must be non-empty and free of control characters")
+        return value
+
+
+class GeocodeResult(BaseModel):
+    lat:   float
+    lng:   float
+    label: str
 
 
 class FeedbackRequest(BaseModel):
@@ -144,18 +200,41 @@ class FeedbackRequest(BaseModel):
 
 
 class GuestEventRequest(BaseModel):
-    type:        Literal["route_drawn", "mode_changed"]
-    session_id:  UUID
+    type: Literal[
+        "route_drawn",
+        "mode_changed",
+        "summary_link_tapped",
+        "lookup_shown",
+        "directions_tapped",
+        "call_911_tapped",
+    ]
+    session_id:  UUID | None = None
     mode:        TravelMode | None = None
     duration_ms: int | None = Field(default=None, ge=0, le=120000)
+    element_id:  str | None = Field(default=None, pattern=r"^[0-9]{3}(\.[0-9]+)?$")
 
     @model_validator(mode="after")
     def _fields_match_the_type(self) -> "GuestEventRequest":
+        self._check_session_and_duration()
         if self.type == "mode_changed" and self.mode is None:
             raise ValueError("mode is required for mode_changed")
-        if self.type != "mode_changed" and self.duration_ms is not None:
-            raise ValueError("duration_ms is only allowed for mode_changed")
+        if self.type not in ("route_drawn", "mode_changed") and self.mode is not None:
+            raise ValueError(f"mode is not allowed for {self.type}")
+        if self.type == "summary_link_tapped" and self.element_id is None:
+            raise ValueError("element_id is required for summary_link_tapped")
+        if self.type != "summary_link_tapped" and self.element_id is not None:
+            raise ValueError("element_id is only allowed for summary_link_tapped")
         return self
+
+    def _check_session_and_duration(self) -> None:
+        if self.type == "lookup_shown" and self.session_id is not None:
+            raise ValueError("session_id is not allowed for lookup_shown")
+        if self.type in ("route_drawn", "mode_changed", "summary_link_tapped") and self.session_id is None:
+            raise ValueError(f"session_id is required for {self.type}")
+        if self.type == "lookup_shown" and self.duration_ms is None:
+            raise ValueError("duration_ms is required for lookup_shown")
+        if self.type not in ("mode_changed", "lookup_shown") and self.duration_ms is not None:
+            raise ValueError("duration_ms is only allowed for mode_changed and lookup_shown")
 
 
 class RoutesRequest(BaseModel):

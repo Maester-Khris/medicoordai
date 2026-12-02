@@ -100,10 +100,47 @@ export interface TriageResult {
   nearby_facilities:    FacilityCandidate[]
 }
 
+// Active slot types matching the backend table.
+export type SlotType = 'pain_band' | 'duration' | 'onset'
+
+export interface AnswerOption {
+  id:    string
+  label: string
+  text:  string
+}
+
+export interface AnswerQuestion {
+  slot_type: SlotType
+  options:   AnswerOption[]
+}
+
+export interface TappedAnswer {
+  slot_type: SlotType
+  option_id: string
+}
+
+export interface SummaryEvidence {
+  quote:       string
+  source:      string
+  source_url:  string | null
+  source_note: string | null
+  claim:       string
+  element_id:  string
+}
+
+export interface SituationSummary {
+  kind:     'verified' | 'fallback'
+  severity: Severity
+  evidence: SummaryEvidence[]
+  closing:  string
+}
+
 export interface ChatMessageResponse {
   user_message:      Message
   assistant_message: Message
   triage:            TriageResult | null
+  question:          AnswerQuestion | null
+  summary:           SituationSummary | null
 }
 
 // ── Profile ────────────────────────────────────────────────────────────────
@@ -157,6 +194,7 @@ export interface RouteResult {
 
 export interface TriageUIState {
   active:                boolean
+  sessionId:             string | null
   severity:              Severity | null
   reasoning:             string | null
   recommendedFacility:   FacilityCandidate | null
@@ -179,6 +217,24 @@ export interface AppConfig {
   downtown_fallback: { lat: number; lng: number }
   modes_enabled:     TravelModeKey[]
   routes_up_front?:  number
+  lookup_enabled:    boolean
+}
+
+export interface GeocodeRequest {
+  text: string
+}
+
+export interface GeocodeResult {
+  lat:   number
+  lng:   number
+  label: string
+}
+
+export type GeocodeErrorCode = "not_found" | "busy" | "daily_cap" | "disabled" | "unavailable"
+
+export interface GeocodeError {
+  code:         GeocodeErrorCode
+  retry_after?: number
 }
 
 export type Thumb = "up" | "down"
@@ -191,10 +247,11 @@ export interface FeedbackRequest {
 }
 
 export interface GuestEventRequest {
-  type:         "route_drawn" | "mode_changed"
-  session_id:   string
-  mode?:        TravelModeKey   // required for mode_changed; sent with route_drawn
-  duration_ms?: number          // mode_changed only: click to route redrawn, 0..120000
+  type:         "route_drawn" | "mode_changed" | "summary_link_tapped" | "lookup_shown" | "directions_tapped" | "call_911_tapped" // client-postable measurement event type
+  session_id?:  string          // required for route_drawn, mode_changed, summary_link_tapped; optional for directions_tapped, call_911_tapped; forbidden for lookup_shown
+  mode?:        TravelModeKey   // required for mode_changed; optional for route_drawn; forbidden for all others
+  duration_ms?: number          // required for lookup_shown; optional for mode_changed (0..120000); forbidden for all others
+  element_id?:  string          // required for summary_link_tapped (3 digits with an optional dot suffix); forbidden for all others
 }
 
 export interface RoutesRequest {

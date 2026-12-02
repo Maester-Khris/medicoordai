@@ -7,6 +7,49 @@ Sprints are listed newest first, by the date each started (or, where a section h
 
 ---
 
+## [Sprint 25 — feat/natural-language-and-lookup] · Natural language, situation summary and channel test — Closing
+
+**Closing — 2026-12-01.** Everything is built and merged on the sprint branch (local, not yet pushed or deployed); the closing date, PR numbers and post-deploy results are added at the release.
+
+**Started — 2026-11-21 · branch: `feat/natural-language-and-lookup`.** Window: Nov 30 to Dec 6. Goal: the chat reads like a person wrote it, the user sees what the app understood and from which words, and a no-dialogue lookup tests whether people want a faster way in. Metric: share of started sessions (chat or lookup) that reach an actionable outcome (a facility shown plus a directions or 911 tap). Counter: emergent under-triage on the eval, which must hold.
+
+### Scope
+
+- [x] **1. Natural follow-up wording.** Closed, not shipped: the natural style (`FOLLOWUP_STYLE`, off) left emergent under-triage above legacy in every round (best 14 of 48 against 11 of 48), so the legacy wording stays the default.
+  - **Leak fix:** raw model text such as "We need to output the function call" no longer reaches the patient (legacy 8 of 81 final replies, natural 21 before the fix, 0 after), and the final reply no longer names a condition.
+  - **Reasoning on screen:** the desktop triage card no longer shows the model's internal reasoning, which production shows until this release.
+- [x] **2. Tap-to-answer buttons.** Built behind `SLOT_BUTTONS_ENABLED` (off) for how long, when it started and how bad, but they showed in 4 of 27 conversations against a minimum of 8, so the flag stays off (see `docs/SLOT_BUTTONS_ROLLOUT.md`).
+- [x] **3. Situation summary with sources.** Merged behind a flag (off), with quotes checked against the conversation, a fixed template, and the nightly gate 7 of 7 with the flag on; links and wording still need a phone check.
+- [x] **4. Feedback and funnel events.** A comment box after either thumb, anonymous events for lookups, directions, 911 and thumbs (migrations 0006 to 0010), an updated disclosure page, and a Sentry fix that keeps chat text, addresses and coordinates out of error reports.
+- [x] **5. Channel test: lookup.** On by default (`LOOKUP_ENABLED`): a landing-page box and `POST /geocode` that return the nearest places inside the Greater Toronto Area with no LLM, capped at 20 per minute per IP and 1000 geocode credits a day.
+  - **Real Geoapify check (2026-12-01):** six calls resolved Toronto addresses and rejected nonsense, but Geoapify took 0.8 to 4 s per call, so the 3 s timeout failed several valid queries; the timeout is now 5 s with one retry (45 real calls: 0 failures against 3, median 0.75 s with the area filter, which is faster than without it).
+  - **Not done:** Geoapify's production terms are unconfirmed, the MCP tool and ChatGPT note are not started, and the `/facilities/nearby` coordinates fix is not started.
+- [x] **6. Evidence (reduced).** Six small and mid-tier models against the pipeline on the 27 lay vignettes (567 runs, about $0.72, branch `feat/t7-frontier-comparison`, not merged) gave no winner on emergent under-triage and did not test top frontier models.
+  - **Not done:** the five past-behavior conversations.
+- [x] **7. Escalation gate and invariant checks.** The nightly escalation job (911 before 211, no raw model text) is merged but has not run on GitHub yet, and the replay checks (474 of 474, no severity lowering found) sit on `feat/invariant-checks`, not merged.
+- [x] **8. Day-1 chores.** The Anthropic key was replaced and checked, and the `wait_times_history` logging is deferred.
+- [ ] **9. Roleplay pilot.** Deferred to a later sprint: it needs the five people from item 6, who are not named yet.
+
+### Line in the sand
+
+Buttons stay off, so completion against typed was not tested. The lookup misses its 3 s line as built and has no external lookups yet because nothing is deployed. The final nightly gate on the release commit is still to run.
+
+The lookup is on by default and the buttons, natural wording and summary are off, each behind its own flag, so the chat path is untouched.
+
+### Deferred
+
+- **Features:** the roleplay pilot (item 9), agentic map navigation (brainstorm first), the MCP tool and ChatGPT note, and restoring each chat's result when switching chats.
+- **Eval and wording:** the generic "Could you tell me more about your symptoms?" line (in all 9 missed emergencies) and a check of the eval patient scripts against their source cases (case 10c omits the collision), both with the natural wording work.
+- **Data and infrastructure:** a separate staging database and keys (Sprint 26 security pass, staging stays off), the "Walk-in / Clinic" label that can recommend a community service, and a check of server access logs for `lat` and `lng`.
+
+### Carried over
+
+- From Sprint 24: a named clinical reviewer for the red-flag list, prompt-cache pinning, and the open security items.
+- Storage: new work goes to plain Postgres; no new Supabase work.
+- **Not in this sprint:** agentic sufficiency, the open-weight shadow run, fallback scoring and the security pass (Sprint 26, Dec 14 to 20); conformal severity sets and the arrival-time wait forecast (January).
+
+---
+
 ## [Sprint 24 — feat/safety-enforcement-and-release] · Production release and enforced safety checks — Closed
 
 **Closed — 2026-11-20.** Branch `feat/safety-enforcement-and-release`, merged to `preview` (PR #61, `30edf91`; CI, SonarCloud and the eval gate green) and promoted to `main` on 2026-11-20 (PR #62, `1f49111`, with the Sprint 23 work). Result: the red-flag floor and mismatch check are built and run in shadow, groundedness enforcement is on, the spend guards are in, and the eval gate runs nightly. No change in under-triage was measured (README, Safety enforcement).

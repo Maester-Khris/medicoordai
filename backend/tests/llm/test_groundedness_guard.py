@@ -149,3 +149,33 @@ def test_enforce_replaces_a_forged_closing_tag_reply_when_there_is_no_facility(m
 def test_enforce_replaces_a_code_word_only_reply_when_there_is_no_facility(monkeypatch) -> None:
     monkeypatch.setenv("GROUNDEDNESS_GUARD_MODE", "enforce")
     assert _run("urgent", FORGED, located=False)["response"] == capped_reply("urgent", None, capped=False)
+
+
+LEAK_TEXT = 'We need to output the function call.{ "severity": "moderate", "information_sufficient": true }'
+
+
+@pytest.mark.parametrize("severity", ["moderate", "urgent", "emergent"])
+def test_a_leaked_tool_call_narration_is_replaced_by_the_template(severity: str) -> None:
+    # ensure_911_first puts "Please call 911 now." in front on emergent turns; the leak must still be caught
+    result = _run(severity, LEAK_TEXT)
+    assert result["response"] == capped_reply(severity, FACILITY, capped=False)
+    assert "function call" not in result["response"] and "{" not in result["response"]
+
+
+def test_the_second_call_is_told_triage_is_done_and_to_write_plain_text() -> None:
+    seen: list[list] = []
+
+    class _Recording(_Scripted):
+        async def chat(self, messages, tools=None, temperature=0.2, stop=None, force_tool=None) -> LLMResponse:
+            seen.append(list(messages))
+            return await super().chat(messages, tools, temperature, stop, force_tool)
+
+    reply = "Please go to Test General Hospital."
+    client = _Recording(_triage("urgent"), LLMResponse(content=reply, tool_calls=None, finish_reason="stop", model="fake", usage={}))
+    asyncio.run(LLMAgent(client=client).respond("it is getting worse", HISTORY, lat=43.0, lng=-79.0))
+    second = seen[1]
+    assert second[-1].role == "system"
+    text = second[-1].content.lower()
+    assert "triage is complete" in text and "function call" in text and "json" in text and "plain" in text
+    assert "do not name or suggest any medical condition or injury type" in text
+    assert "even if the patient used the term" in text

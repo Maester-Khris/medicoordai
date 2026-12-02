@@ -1,7 +1,9 @@
 import logging
 import hmac
 import os
+import re
 import uuid
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -11,6 +13,7 @@ from prometheus_client import CollectorRegistry
 from prometheus_fastapi_instrumentator import Instrumentator
 from pythonjsonlogger import jsonlogger
 from sentry_sdk.integrations.fastapi import FastApiIntegration
+from sentry_sdk.integrations.httpx import HttpxIntegration
 from sentry_sdk.integrations.starlette import StarletteIntegration
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -33,6 +36,24 @@ def init_logging() -> None:
     root.setLevel(logging.INFO)
 
 
+# lat and lng travel in query strings (/facilities/nearby, the lookup page): a visitor's position.
+_COORDINATE = re.compile(r"((?:^|[?&#])(?:lat|lng)=)[^&#\s\"']*", re.IGNORECASE)
+
+
+def _scrub_coordinates(value: Any) -> Any:
+    if isinstance(value, str):
+        return _COORDINATE.sub(r"\1[removed]", value)
+    if isinstance(value, dict):
+        return {key: _scrub_coordinates(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_scrub_coordinates(item) for item in value]
+    return value
+
+
+def _before_send(event: Any, hint: dict[str, Any]) -> Any:
+    return _scrub_coordinates(event)
+
+
 def init_sentry() -> None:
     dsn = os.environ.get("SENTRY_DSN_BACKEND")
     if not dsn:
@@ -45,7 +66,16 @@ def init_sentry() -> None:
             os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.2")
         ),
         integrations=[StarletteIntegration(), FastApiIntegration()],
+        # Outbound calls to Geoapify carry the API key and, for /geocode, the typed address in the query
+        # string; this integration would record both in breadcrumbs and spans.
+        disabled_integrations=[HttpxIntegration()],
         send_default_pii=False,
+        # send_default_pii does not cover these two: both carry what the visitor typed (chat text,
+        # lookup address), as the request body and as local variables in stack frames.
+        max_request_body_size="never",
+        include_local_variables=False,
+        before_send=_before_send,
+        before_send_transaction=_before_send,
     )
 
 

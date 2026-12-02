@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useId, useState } from "react"
 import type { FeedbackRequest, Thumb } from "@shared/types"
 import { apiFetch } from "../../lib/apiClient"
 
@@ -24,6 +24,7 @@ export function FeedbackControl({ sessionId, messageId }: FeedbackControlProps) 
   const [thumb, setThumb] = useState<Thumb | null>(null)
   const [comment, setComment] = useState("")
   const [state, setState] = useState<SaveState>("idle")
+  const noteId = useId()
 
   const send = async (nextThumb: Thumb, nextComment: string) => {
     setThumb(nextThumb)
@@ -50,7 +51,7 @@ export function FeedbackControl({ sessionId, messageId }: FeedbackControlProps) 
       <div className="flex items-center gap-2">
         <span className="text-[12px]" style={{ color: "#7AA0B0" }}>Was this helpful?</span>
         <button type="button" aria-label="Helpful" aria-pressed={thumb === "up"} data-testid="feedback-up"
-          onClick={() => { void send("up", "") }} style={{ ...BUTTON_STYLE, border: border("up") }}>
+          onClick={() => { void send("up", comment) }} style={{ ...BUTTON_STYLE, border: border("up") }}>
           👍
         </button>
         <button type="button" aria-label="Not helpful" aria-pressed={thumb === "down"} data-testid="feedback-down"
@@ -61,22 +62,28 @@ export function FeedbackControl({ sessionId, messageId }: FeedbackControlProps) 
         {state === "error" && <span className="text-[11px]" style={{ color: "#F59E0B" }}>Could not save. Try again.</span>}
       </div>
 
-      {thumb === "down" && (
-        <div className="flex gap-2">
-          <input
-            aria-label="What went wrong? (optional)"
-            placeholder="What went wrong? (optional)"
-            value={comment}
-            maxLength={2000}
-            onChange={e => setComment(e.target.value)}
-            className="flex-1 text-[12px] rounded-lg px-2 py-1.5 focus:outline-none"
-            style={{ background: "rgba(10,29,39,0.6)", border: "1px solid rgba(28,70,89,0.6)", color: "#E2F1F5" }}
-          />
-          <button type="button" disabled={state === "saving"} onClick={() => { void send("down", comment) }}
-            style={{ ...BUTTON_STYLE, border: "1px solid rgba(28,70,89,0.6)" }}>
-            Send
-          </button>
-        </div>
+      {thumb !== null && (
+        <>
+          <div className="flex gap-2">
+            <input
+              aria-label="Anything else? (optional)"
+              aria-describedby={noteId}
+              placeholder="Anything else? (optional)"
+              value={comment}
+              maxLength={2000}
+              onChange={e => { setComment(e.target.value); if (state === "saved") setState("idle") }}
+              className="flex-1 text-[12px] rounded-lg px-2 py-1.5 focus:outline-none"
+              style={{ background: "rgba(10,29,39,0.6)", border: "1px solid rgba(28,70,89,0.6)", color: "#E2F1F5" }}
+            />
+            <button type="button" disabled={state === "saving"} onClick={() => { void send(thumb, comment) }}
+              style={{ ...BUTTON_STYLE, border: "1px solid rgba(28,70,89,0.6)" }}>
+              Send
+            </button>
+          </div>
+          <p id={noteId} className="text-[11px]" style={{ color: "#7AA0B0" }}>
+            Please don't include names, health card numbers or other personal details.
+          </p>
+        </>
       )}
     </div>
   )

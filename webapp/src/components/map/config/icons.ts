@@ -133,3 +133,22 @@ export function getFacilityIcon(
     popupAnchor: [0, -(svgSize / 2 + 4)],
   })
 }
+
+// The pin dropped by the landing page lookup: a mint marker with a white ring, distinct from the orange
+// manual pin and from the round GPS dot. Its popup carries the looked-up place name.
+export const lookupPinIcon = L.divIcon({
+  className: '',
+  html: `<svg xmlns="http://www.w3.org/2000/svg" width="34" height="44" viewBox="0 0 34 44">
+    <path d="M17 42C17 42 3 27 3 16a14 14 0 0 1 28 0c0 11-14 26-14 26z" fill="#061219" stroke="#48F6C1" stroke-width="2.5"/>
+    <circle cx="17" cy="16" r="6" fill="#48F6C1"/>
+  </svg>`,
+  iconSize:    [34, 44],
+  iconAnchor:  [17, 42],
+  popupAnchor: [0, -40],
+})
+
+/** The same marker with a badge saying how many places share this point. */
+export function withCountBadge(base: L.DivIcon, count: number): L.DivIcon {
+  const badge = `<span style="position:absolute;top:-6px;right:-8px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#0A1D27;color:#fff;border:2px solid #fff;font:700 11px/14px sans-serif;text-align:center;box-sizing:border-box;">${count}</span>`
+  return L.divIcon({ ...base.options, html: `<div style="position:relative">${String(base.options.html)}${badge}</div>` })
+}

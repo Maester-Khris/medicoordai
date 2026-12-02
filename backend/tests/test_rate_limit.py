@@ -87,12 +87,22 @@ def _request(headers: dict[str, str], host: str | None = "10.0.0.1") -> MagicMoc
     return request
 
 
-def test_client_ip_prefers_x_real_ip_then_rightmost_forwarded() -> None:
-    assert rate_limit.client_ip(_request({"x-real-ip": "5.5.5.5", "x-forwarded-for": "1.1.1.1"})) == "5.5.5.5"
-    # the left-most entry is whatever the client typed; the proxy appends the real one
+def test_client_ip_defaults_to_the_rightmost_forwarded_hop_and_ignores_x_real_ip(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TRUSTED_IP_HEADER", raising=False)
+    # a client can type X-Real-IP and the left of X-Forwarded-For; only the proxy's appended hop is trusted
+    assert rate_limit.client_ip(_request({"x-real-ip": "5.5.5.5", "x-forwarded-for": "1.1.1.1, 9.9.9.9"})) == "9.9.9.9"
     assert rate_limit.client_ip(_request({"x-forwarded-for": "6.6.6.6, 7.7.7.7"})) == "7.7.7.7"
+    assert rate_limit.client_ip(_request({"x-real-ip": "5.5.5.5"})) == "10.0.0.1"
     assert rate_limit.client_ip(_request({})) == "10.0.0.1"
     assert rate_limit.client_ip(_request({}, host=None)) == "unknown"
+
+
+def test_client_ip_can_trust_x_real_ip_when_the_proxy_sets_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRUSTED_IP_HEADER", "x-real-ip")
+    assert rate_limit.client_ip(_request({"x-real-ip": "5.5.5.5", "x-forwarded-for": "1.1.1.1"})) == "5.5.5.5"
+    assert rate_limit.client_ip(_request({"x-forwarded-for": "1.1.1.1"})) == "10.0.0.1"
+    monkeypatch.setenv("TRUSTED_IP_HEADER", "bogus")  # unknown value falls back to the default
+    assert rate_limit.client_ip(_request({"x-real-ip": "5.5.5.5", "x-forwarded-for": "1.1.1.1"})) == "1.1.1.1"
 
 
 def test_busy_response_shape() -> None:
@@ -160,3 +170,35 @@ def test_explicit_limits_win_over_the_environment(fake_redis, monkeypatch: pytes
 
 def test_an_unknown_bucket_uses_the_chat_limits() -> None:
     assert rate_limit.limits_for("something-else") == rate_limit.limits_for("chat")
+
+
+def test_lookup_bucket_allows_20_then_refuses_per_minute(fake_redis, monkeypatch) -> None:
+    monkeypatch.delenv("RATE_LIMIT_LOOKUP_IP", raising=False)
+    for _ in range(20):
+        assert rate_limit.check_rate_limit(None, "2.2.2.2", now=30.0, bucket="lookup") is None
+    retry = rate_limit.check_rate_limit(None, "2.2.2.2", now=30.0, bucket="lookup")
+    assert retry is not None and 1 <= retry <= 60
+
+
+def test_lookup_window_rolls_after_60_seconds(fake_redis, monkeypatch) -> None:
+    monkeypatch.delenv("RATE_LIMIT_LOOKUP_IP", raising=False)
+    for _ in range(21):
+        rate_limit.check_rate_limit(None, "3.3.3.3", now=0.0, bucket="lookup")
+    assert rate_limit.check_rate_limit(None, "3.3.3.3", now=61.0, bucket="lookup") is None
+
+
+def test_none_guest_id_counts_only_the_ip_key(fake_redis) -> None:
+    rate_limit.check_rate_limit(None, "4.4.4.4", now=0.0, bucket="lookup")
+    assert len(fake_redis.counts) == 1
+    assert all(":ip:" in key for key in fake_redis.counts)
+
+
+def test_lookup_keys_expire_after_their_own_window(fake_redis) -> None:
+    rate_limit.check_rate_limit(None, "5.5.5.5", now=0.0, bucket="lookup")
+    assert set(fake_redis.ttls.values()) == {60}
+
+
+def test_chat_and_routes_windows_stay_600_seconds(fake_redis) -> None:
+    assert rate_limit.window_seconds("chat") == 600
+    assert rate_limit.window_seconds("routes") == 600
+    assert rate_limit.window_seconds("lookup") == 60

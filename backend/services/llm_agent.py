@@ -1,32 +1,55 @@
 import json
-import os
 import logging
+import os
+import re
 from dataclasses import dataclass, field
+
 from config import (
+    emergency_mismatch_mode,
+    followup_style,
+    groundedness_guard_mode,
     llm_breaker_cooldown_seconds,
     llm_breaker_failures,
     llm_conversation_token_cap,
     llm_provider_chain,
-    emergency_mismatch_mode,
-    groundedness_guard_mode,
     llm_retry_attempts,
     red_flag_floor_mode,
+    situation_summary_enabled,
+    slot_buttons_enabled,
+    summary_timeout_seconds,
 )
 from graph.base import GraphContextProvider
 from graph.factory import get_graph_provider
 from llm.base import BaseLLMClient, LLMMessage, LLMResponse
 from llm.spend import SpendStore, conversation_cap_reached
-from llm.tools import ALL_TOOLS, TRIAGE_RESPONSE
+from llm.tools import ALL_TOOLS, ASK_SLOT, TRIAGE_RESPONSE
+from services.slots import (
+    build_question,
+    classify_question,
+    has_single_question,
+    is_single_clause_question,
+    tool_question,
+)
 
 VALID_SEVERITIES = frozenset(TRIAGE_RESPONSE.parameters["severity"]["enum"])  # routine | moderate | urgent | emergent
+from starlette.concurrency import run_in_threadpool
+
+from llm.prompts import (
+    build_graph_context_block,
+    build_medical_context_block,
+    build_system_prompt,
+)
 from metrics import LLM_CAP_REACHED
-from llm.prompts import build_system_prompt, build_medical_context_block, build_graph_context_block
 from services import facility_load
 from services.proximity import find_nearest_facilities
-from services.red_flags import RedFlag, find_red_flags
 from services.recommendation import rank_facilities
-from services.triage_eval import check_emergency_mismatch, check_facility_groundedness, reply_problem
-from starlette.concurrency import run_in_threadpool
+from services.red_flags import RedFlag, find_red_flags
+from services.situation_summary import build_summary
+from services.triage_eval import (
+    check_emergency_mismatch,
+    check_facility_groundedness,
+    reply_problem,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +127,7 @@ def get_llm_client() -> BaseLLMClient:
 
 CLASSIFY_TEMPERATURE = 0.2
 RESPONSE_TEMPERATURE = 0.3
+SUMMARY_TOKEN_RESERVE = 2000  # the room the extract call needs
 
 
 def triage_max_followups() -> int:
@@ -155,13 +179,22 @@ def capped_reply(severity: str, facility: dict | None, capped: bool = True) -> s
     return " ".join(part for part in (f"Based on what you've told me, this looks {severity}.{urgency}", where, note) if part)
 
 
+# Neither number counts inside a longer number or a decimal ("3911 Finch", "1.911 km"). Letters may follow
+# 211: "211ontario.ca" is the real 211 web address, so it must not slip in ahead of 911.
+_NUMBER_911 = re.compile(r"(?<!\w)(?<!\d[.,])911(?!\w|[.,]\d)")
+_NUMBER_211 = re.compile(r"(?<!\d)(?<!\d[.,])211(?!\d|[.,]\d)")
+
+
 def ensure_911_first(text: str, severity: str) -> str:
-    """The rule for an emergent reply: it says 911, and 911 comes before any 211. A reply that
-    already follows the rule is returned as it is; otherwise the fixed opener goes in front.
-    Other severities are never touched."""
+    """The rule for an emergent reply: it says 911 as a whole number (an address such as
+    "3911 Finch" must not count as telling the patient to call 911), and 911 comes before
+    any 211. A reply that already follows the rule is returned as it is; otherwise the
+    fixed opener goes in front. Other severities are never touched."""
     if severity != "emergent":
         return text
-    if "911" in text and ("211" not in text or text.index("911") < text.index("211")):
+    m911 = _NUMBER_911.search(text)
+    m211 = _NUMBER_211.search(text)
+    if m911 and (not m211 or m911.start() < m211.start()):
         return text
     return f"{EMERGENT_OPENER} {text}"
 
@@ -212,10 +245,11 @@ class _TurnContext:
     conversation_id: str | None
     capped: bool
     tokens_used: int = field(default=0)
+    spent_before: int = 0
     user_texts: list[str] = field(default_factory=list)  # every message the patient has sent, current last
 
 
-def _followup(text: str, ctx: _TurnContext) -> dict:
+def _followup(text: str, ctx: _TurnContext, question: dict | None = None) -> dict:
     """A turn that asks for more information. Past the cap there is nothing left to ask with."""
     return {
         "response": CAPPED_NO_RESULT if ctx.capped else text,
@@ -226,7 +260,43 @@ def _followup(text: str, ctx: _TurnContext) -> dict:
         "turn_type": "followup",
         "cap_reached": ctx.capped,
         "tokens_used": ctx.tokens_used,
+        "question": None if ctx.capped else question,
     }
+
+
+def _slot_turn(text: str | None, tool_calls: list[dict]) -> tuple[str | None, dict | None, str | None]:
+    """The text to show, the tappable question, and its source ("model" | "rule" | None).
+
+    The model's output is untrusted: the slot must be in the closed table and the arguments must parse. The
+    question text is the message when it holds exactly one question, else the question inside the tool call
+    (some providers send either text or the call, not both). The model chooses a slot and the code vets the
+    text; when the rule is confident and differs, the rule's slot wins, because the rule is anchored on the
+    question's own words; the model's slot stands when the rule has no opinion. The rule fallback also covers
+    providers that do not call the tool; a false button is worse than a missed one.
+    """
+    for call in tool_calls:
+        if call.get("name") != ASK_SLOT.name:
+            continue
+        try:
+            args = json.loads(call["arguments"])
+            slot_type = args.get("slot_type", "")
+        except (ValueError, AttributeError, TypeError, KeyError):
+            break
+        shown = text if text and has_single_question(text) else tool_question(args.get("question"))
+        question = build_question(slot_type if isinstance(slot_type, str) else "")
+        if shown is not None and question is not None and is_single_clause_question(shown):
+            rule_slot = classify_question(shown)
+            if rule_slot is not None and rule_slot != question.slot_type:
+                logger.info("slot_disagreement", extra={"model_slot": question.slot_type, "rule_slot": rule_slot})
+                return shown, build_question(rule_slot).model_dump(), "rule"
+            return shown, question.model_dump(), "model"
+    if text is not None:
+        rule_slot = classify_question(text)
+        if rule_slot is not None:
+            question = build_question(rule_slot)
+            if question is not None:
+                return text, question.model_dump(), "rule"
+    return text, None, None
 
 
 class LLMAgent:
@@ -344,7 +414,7 @@ class LLMAgent:
         if capped:
             LLM_CAP_REACHED.inc()
             logger.warning("conversation_cap_reached", extra={"spent_tokens": spent})
-        return _TurnContext(conversation_id=conversation_id, capped=capped)
+        return _TurnContext(conversation_id=conversation_id, capped=capped, spent_before=spent)
 
     async def _chat(self, ctx: _TurnContext, **call: object) -> LLMResponse:
         """The one place a model call is made and its tokens are counted."""
@@ -360,7 +430,7 @@ class LLMAgent:
         self, user_message: str, history: list[dict],
         user_profile: dict | None = None,
     ) -> list[LLMMessage]:
-        system_prompt = build_system_prompt(self._max_followups)
+        system_prompt = build_system_prompt(self._max_followups, followup_style(), slot_buttons_enabled())
         if user_profile and user_profile.get("medical_chat_opt_in"):
             medical_block = build_medical_context_block(
                 allergies=user_profile.get("allergies"),
@@ -412,7 +482,7 @@ class LLMAgent:
         resp = await self._chat(
             ctx,
             messages=messages,
-            tools=ALL_TOOLS,
+            tools=[*ALL_TOOLS, ASK_SLOT] if slot_buttons_enabled() else ALL_TOOLS,
             temperature=self._temperature,
             stop=self._stop_sequences,
             force_tool=force_tool,
@@ -448,11 +518,18 @@ class LLMAgent:
                         return _followup(resp.content or "Could you tell me more about your symptoms?", ctx)
 
                     return await self._handle_triage(tool_call, messages, lat, lng, user_turns, ctx)
-            logger.warning("unexpected_tool_call")
-            return _followup("I need a bit more information. Can you describe your symptoms?", ctx)
+            if not any(c["name"] == ASK_SLOT.name for c in resp.tool_calls):
+                logger.warning("unexpected_tool_call")
+                return _followup("I need a bit more information. Can you describe your symptoms?", ctx)
 
-        # No tool call — conversational follow-up response
-        return _followup(resp.content or "Could you tell me more about your symptoms?", ctx)
+        # No triage_response in this turn (either an ask_slot call or no tool call): follow-up.
+        # With the flag off any ask_slot call is ignored and the text goes out as a typed question.
+        text, question, source = (
+            _slot_turn(resp.content, resp.tool_calls or []) if slot_buttons_enabled() else (resp.content, None, None)
+        )
+        if question is not None:
+            logger.info("slot_question", extra={"slot_type": question["slot_type"], "slot_source": source})
+        return _followup(text or "Could you tell me more about your symptoms?", ctx, question)
 
     async def _handle_triage(
         self,
@@ -548,6 +625,8 @@ class LLMAgent:
             logger.warning("reply_replaced_by_template", extra={"problem": problem, "severity": severity})
             response_text = capped_reply(severity, recommended_facility, capped=False)
 
+        summary = await self._situation_summary(severity, user_texts, ctx)
+
         return {
             "response": response_text,
             "severity": severity,
@@ -557,7 +636,43 @@ class LLMAgent:
             "turn_type": "triage",
             "cap_reached": ctx.capped,
             "tokens_used": ctx.tokens_used,
+            "summary": summary,
         }
+
+    async def _situation_summary(self, severity: str, user_texts: list[str], ctx: _TurnContext) -> dict | None:
+        """Build a verified or fallback situation summary on the final triage turn when enabled and within budget."""
+        if (
+            not situation_summary_enabled()
+            or ctx.capped
+            or ctx.spent_before + ctx.tokens_used + SUMMARY_TOKEN_RESERVE > llm_conversation_token_cap()
+        ):
+            return None
+
+        async def complete(prompt: str) -> str:
+            resp = await self._chat(
+                ctx, messages=[LLMMessage(role="user", content=prompt)], tools=None, temperature=0.0
+            )
+            return resp.content or ""
+
+        outcome = await build_summary(
+            user_texts=user_texts,
+            severity=severity,
+            floor_active=bool(find_red_flags(user_texts)),
+            complete=complete,
+            emergent_opener=EMERGENT_OPENER,
+            timeout=summary_timeout_seconds(),
+        )
+        if outcome.rejected_check:
+            logger.warning("summary_rejected", extra={"check": outcome.rejected_check})
+        if outcome.skipped:
+            logger.info("summary_skipped", extra={"reason": outcome.skipped})
+        if outcome.summary is not None:
+            logger.info(
+                "summary_shown",
+                extra={"kind": outcome.summary.kind, "evidence_count": len(outcome.summary.evidence)},
+            )
+            return outcome.summary.model_dump(mode="json")
+        return None
 
     async def _generate_grounded_response(
         self,
@@ -577,7 +692,11 @@ class LLMAgent:
                 f"Mention the severity level and the facility name. "
                 f"Do not recommend treatments or medications. "
                 f"Do not repeat the internal reasoning. "
+                f"Do not name or suggest any medical condition or injury type, even if the patient used the term; "
+                f"describe only the urgency and next step. "
                 f"Do not ask follow-up questions — triage is complete. "
+                f"Triage is complete and already recorded: never write a function call, a tool call or JSON, "
+                f"and do not mention classifying. Reply in plain sentences only. "
                 f"Provide only the recommendation and next steps."
             ),
         )
@@ -604,7 +723,9 @@ def get_agent() -> LLMAgent:
     global _agent
     if _agent is None:
         from llm.spend import RedisSpendStore
-        from services.wait_times import redis_client  # imported here: it needs UPSTASH_REDIS_URL at import
+        from services.wait_times import (
+            redis_client,  # imported here: it needs UPSTASH_REDIS_URL at import
+        )
 
         _agent = LLMAgent(spend_store=RedisSpendStore(redis_client))
     return _agent

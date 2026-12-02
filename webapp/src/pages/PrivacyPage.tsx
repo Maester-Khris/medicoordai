@@ -5,7 +5,7 @@ export default function PrivacyPage() {
     <LegalPageLayout
       title="Privacy Policy"
       description="How MediCoord AI collects, uses, and protects your information — what we store, why we need it, and how it's secured."
-      lastUpdated="July 9, 2026"
+      lastUpdated="November 28, 2026"
     >
       <p>
         Your health information is yours. This policy explains exactly what
@@ -43,8 +43,10 @@ export default function PrivacyPage() {
         Your account, profile, and conversation data are stored in our
         database (Supabase) with row-level security, meaning only you (and
         our service backend) can access your records. We use Sentry for
-        error tracking and session replay; session replay masks all text
-        content, so it never captures what you typed.
+        error tracking and performance monitoring. We do not use session
+        replay. Reports from our server leave out request contents and the
+        values our code was working with, and map coordinates are removed
+        from page and request addresses before a report is sent.
       </p>
 
       <h2>Who we share information with</h2>

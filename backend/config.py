@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+from typing import Literal
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +120,41 @@ def groundedness_guard_mode() -> str:
     return guard_mode("GROUNDEDNESS_GUARD_MODE", "enforce")
 
 
+def followup_style() -> Literal["legacy", "natural"]:
+    """Follow-up wording style. Anything but `natural` is `legacy`, with one warning for a bad value."""
+    raw = os.environ.get("FOLLOWUP_STYLE", "").strip().lower()
+    if raw == "natural":
+        return "natural"
+    if raw and raw != "legacy":
+        logger.warning("env_setting_invalid", extra={"setting": "FOLLOWUP_STYLE", "reason": "unknown style"})
+    return "legacy"
+
+
+def slot_buttons_enabled() -> bool:
+    return os.environ.get("SLOT_BUTTONS_ENABLED", "").strip().lower() in ("1", "true")
+
+
+def situation_summary_enabled() -> bool:
+    return os.environ.get("SITUATION_SUMMARY_ENABLED", "").strip().lower() in ("1", "true")
+
+
+def summary_timeout_seconds() -> float:
+    """Timeout in seconds for the extra situation-summary model call. Defaults to 4.0 so a slow call
+    is dropped before delaying the triage reply; invalid or non-positive values log one warning."""
+    raw = os.environ.get("SUMMARY_TIMEOUT_SECONDS", "").strip()
+    if not raw:
+        return 4.0
+    try:
+        value = float(raw)
+    except ValueError:
+        logger.warning("env_setting_invalid", extra={"setting": "SUMMARY_TIMEOUT_SECONDS", "reason": "not a float"})
+        return 4.0
+    if value <= 0.0:
+        logger.warning("env_setting_invalid", extra={"setting": "SUMMARY_TIMEOUT_SECONDS", "reason": "out of range"})
+        return 4.0
+    return value
+
+
 def load_aware_routing() -> bool:
     """
     Whether facility load counters influence candidate scoring and routing.
@@ -160,3 +196,47 @@ def admission_control_enabled() -> bool:
         return False
     logger.warning("env_setting_invalid", extra={"setting": "ADMISSION_CONTROL", "reason": "not on or off"})
     return True
+
+
+_DEFAULT_LOOKUP_BBOX: tuple[float, float, float, float] = (-80.2, 43.4, -78.8, 44.1)
+
+
+def lookup_enabled() -> bool:
+    """On unless LOOKUP_ENABLED is set to an explicit off value (the route is public, capped and rate limited)."""
+    return os.environ.get("LOOKUP_ENABLED", "").strip().lower() not in ("0", "false", "no", "off")
+
+
+def lookup_daily_cap() -> int:
+    return env_int("LOOKUP_DAILY_CAP", 1000, minimum=1)
+
+
+def lookup_bbox() -> tuple[float, float, float, float]:
+    """Lookup area as lng_min, lat_min, lng_max, lat_max. Malformed input falls back with one warning."""
+    raw = os.environ.get("LOOKUP_BBOX", "").strip()
+    if not raw:
+        return _DEFAULT_LOOKUP_BBOX
+    try:
+        lng1, lat1, lng2, lat2 = (float(part) for part in raw.split(","))
+    except ValueError:
+        lng1 = lat1 = lng2 = lat2 = 0.0
+    if not (-180 <= lng1 < lng2 <= 180 and -90 <= lat1 < lat2 <= 90):
+        logger.warning("env_setting_invalid", extra={"setting": "LOOKUP_BBOX", "reason": "malformed"})
+        return _DEFAULT_LOOKUP_BBOX
+    return (lng1, lat1, lng2, lat2)
+
+
+def lookup_min_confidence() -> float:
+    """Lowest Geoapify rank.confidence (0 to 1) a lookup result may have. Below it the text is treated as not found,
+    so nonsense or half-matching text does not drop the map on a fuzzy best guess."""
+    return env_int("LOOKUP_MIN_CONFIDENCE_PERCENT", 70, minimum=1, maximum=100) / 100
+
+
+def lookup_caller_salt() -> str | None:
+    return os.environ.get("LOOKUP_CALLER_SALT", "").strip() or None
+
+
+def trusted_ip_header() -> str:
+    """The one request header the rate limiter takes the caller's address from: x-forwarded-for (default, the
+    right-most hop) or x-real-ip, for a proxy that overwrites it. Anything else falls back to the default."""
+    value = os.environ.get("TRUSTED_IP_HEADER", "").strip().lower()
+    return value if value in ("x-forwarded-for", "x-real-ip") else "x-forwarded-for"
