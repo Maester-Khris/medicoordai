@@ -84,7 +84,7 @@ Flips between the original and the lay wording, per vignette. **Computed from sa
 
 Per vignette: cross-set disagreement (of the 9 original-by-lay pairs), within-set disagreement (3 pairs in each set), the majority answer of each set and its direction when they differ ("no majority" when all three repeats differ). A vignette marked excluded from pairing in its lay checklist is skipped and listed.
 
-Already measured on 2026-11-28 with a one-off script (T6b must reproduce it): cross-set 22 of 243 pairs (9.1%); within-set 6 of 81 (7.4%, original) and 9 of 81 (11.1%, lay); majority answer differs in 1 of 27 (case 19, urgent to emergent). **At this sample size the flips cannot be told apart from repeat noise.** This describes code at commit `34d8d93`, not today's.
+Already measured on 2026-11-28 with a one-off script (T6b must reproduce it): cross-set 22 of 243 pairs (9.1%); within-set 6 of 81 (7.4%, original) and 9 of 81 (11.1%, lay); majority answer differs in 1 of 27 (case 19, urgent to no majority; **corrected 2026-11-30**, this said "urgent to emergent": the three lay answers are emergent, urgent and moderate). **At this sample size the flips cannot be told apart from repeat noise.** This describes code at commit `34d8d93`, not today's.
 
 Replaced replies are **not** excluded from check 4: severity is decided before a reply is replaced, and these saved runs do not record replacement. The report states how many final replies carry the template text (26 of 81 original, 31 of 81 lay in that run, before the 2026-11-28 leak fix).
 
@@ -129,7 +129,7 @@ Because severity is decided before replacement, dropping replaced mutants remove
 - **Provider:** OpenRouter, `openai/gpt-oss-120b`, through the local OmniRoute, as in the 2026-11-25 and 2026-11-28 runs. At most 6 parallel workers, split by case, one checkpoint each, resumable.
 - **Cost:** about **$0.52**, ceiling **$1.00**. Estimate, not a quote: 1,600 input and 400 output tokens per call at $0.15 and $0.60 per million (the Groq host price read on 2026-11-28). The assumption is above the roughly 950 to 1,000 input and 300 to 400 output tokens per call seen in two earlier runs, which had a different mix of calls. The run stops if the gateway log shows spend at the ceiling.
 - **Steps, each announced and each needing its own yes:** (1) smoke: one base with all its replays, at most 40 calls, which also gives the real cost per call; (2) the rest, with the count and cost re-estimated from step 1.
-- **Order and host:** each worker finishes one base at a time, controls and mutants together, so a change of upstream host or load hits both alike. The host is not pinned (a pin needs harness code and no pin is a standing choice) and the harness does not record it; the report says so.
+- **Order and host:** each worker finishes one base at a time, controls and mutants together, so a change of upstream host or load hits both alike. ~~The host is not pinned.~~ **Amended 2026-11-29 (owner):** every call is pinned to DeepInfra with no fallback, and an answer from any other host is an error. The smoke run that day, unpinned, got all 18 reply calls from one host that returned tool-call text, so every reply was replaced. Results therefore describe this host only; the spend estimate uses its list prices ($0.037 in, $0.17 out per million, read 2026-11-28).
 - **Cut order:** check 5 first (saves 54 replays and 6 audit slots). Next, check 3 on a stated half of the categories rather than a hidden sample of vignettes.
 
 ## Limits to publish with any result

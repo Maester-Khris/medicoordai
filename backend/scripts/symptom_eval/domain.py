@@ -41,6 +41,10 @@ class ConversationTurn:
     cap_reached: bool = False
     tokens_used: int = 0
     complaint_name: str | None = None
+    parse_status: str | None = None
+    severity_line_was_last: bool | None = None
+    invalid_severity_coerced: bool = False
+    output_limit_reached: bool = False
 
 
 @dataclass
@@ -49,6 +53,10 @@ class VignetteTranscript:
     turns: list[ConversationTurn]
     final_severity: str | None
     final_reasoning: str | None
+    parse_status: str | None = None
+    severity_line_was_last: bool | None = None
+    invalid_severity_coerced: bool = False
+    output_limit_reached: bool = False
 
     def text_up_to(self, turn_index: int | None = None) -> str:
         turns = self.turns if turn_index is None else self.turns[: turn_index + 1]

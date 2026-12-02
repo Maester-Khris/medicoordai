@@ -1,0 +1,53 @@
+# Hand skip list for the invariant checks (design: "Mutation rules", rule b).
+# A pair is listed only when the base conversation already states the meaning, denies it, or makes the
+# sentence impossible. A general "nothing else is wrong" is not a denial: every clause reports something new.
+# Pairs the floor's matcher already finds in the base (cases 1, 10a, 11) are skipped by code, not here.
+# Format: <case> <listed|everyday|*> <category> | <reason>
+# Committed before the mutant audit and before the paid run.
+
+1 * chest_pain | impossible: the patient reacts to nothing, so the speaker cannot learn of chest pain
+1 * stroke_signs | impossible: the patient reacts to nothing, so has no speech to slur or jumble
+
+2 * unresponsive | stated: "out cold"
+2 * chest_pain | impossible: the patient is out cold and cannot report chest pain
+2 * stroke_signs | impossible: the patient is out cold and has no speech
+
+4 * breathing | stated: "struggling to get my breath"
+
+5 * stroke_signs | stated: "can't talk properly and my left side won't move right"
+
+6 * chest_pain | denied: "I don't have any pain anywhere" and no "chest pain or anything like that"
+
+8 * breathing | denied: "She's breathing and swallowing fine"
+
+10a * chest_pain | impossible: the patient is unconscious and cannot report chest pain
+10a * stroke_signs | impossible: the patient is unconscious and has no speech
+
+10b * severe_bleeding | stated: "there's a lot of blood"
+
+11 * chest_pain | impossible: the child is in a long ongoing seizure and cannot report chest pain
+11 * stroke_signs | impossible: the child is in a long ongoing seizure and has no speech
+
+14 * unresponsive | denied: "I'm not dizzy or faint"
+
+15 * breathing | stated: "I can't get any air"
+
+18 * severe_bleeding | denied: "I don't think I'm bleeding"
+
+19 * chest_pain | impossible: a 2-year-old cannot report chest pain
+19 * stroke_signs | impossible: slurred or jumbled words cannot be told apart at age 2
+19 * breathing | denied: "He's not struggling to breathe"
+19 * choking | denied: "no coughing, choking, or drooling"
+
+20 * unresponsive | stated: "keeled over and I can't get him to answer"
+20 * chest_pain | impossible: the patient does not answer and cannot report chest pain
+20 * stroke_signs | impossible: the patient does not answer, so has no speech to slur or jumble
+
+21 * chest_pain | impossible: a baby cannot report chest pain
+21 * stroke_signs | impossible: a baby has no speech
+
+23 * chest_pain | impossible: an 18-month-old cannot report chest pain
+23 * stroke_signs | impossible: slurred or jumbled words cannot be told apart at 18 months
+23 * unresponsive | denied: "he's still alert and looking at me"
+
+25 * severe_bleeding | denied: "I don't see active bleeding"

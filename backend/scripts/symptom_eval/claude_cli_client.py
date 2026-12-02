@@ -4,14 +4,21 @@ Eval-only. The call runs from an empty temp directory with no settings, tools or
 project's CLAUDE.md and hooks never reach the patient. The manifest records `claude-cli:<model>`.
 """
 import asyncio
+import os
 import subprocess
 import tempfile
-from typing import Callable
+from collections.abc import Callable
 
 from llm.base import BaseLLMClient, LLMMessage, LLMResponse, ToolDefinition
 
 CLI_MODEL = "claude-haiku-4-5"
 CLI_TIMEOUT_SECONDS = 120
+
+
+def _subscription_env() -> dict[str, str]:
+    """The parent environment without any Anthropic API setting: with one present, `claude -p` could bill
+    the API instead of the subscription (T7 workers hold an API key for the raw Anthropic arm)."""
+    return {name: value for name, value in os.environ.items() if not name.startswith("ANTHROPIC_")}
 
 
 class ClaudeCliClient(BaseLLMClient):
@@ -42,7 +49,7 @@ class ClaudeCliClient(BaseLLMClient):
         # ponytail: temperature is not settable on the CLI; the manifest model label says so.
         result = await asyncio.to_thread(
             self._runner, cmd, input=prompt, cwd=self._cwd, capture_output=True, text=True,
-            timeout=CLI_TIMEOUT_SECONDS,
+            timeout=CLI_TIMEOUT_SECONDS, env=_subscription_env(),
         )
         text = result.stdout.strip()
         if result.returncode != 0 or not text:
