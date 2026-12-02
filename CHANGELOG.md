@@ -7,43 +7,46 @@ Sprints are listed newest first, by the date each started (or, where a section h
 
 ---
 
-## [Sprint 25 — feat/natural-language-and-lookup] · Natural language, situation summary and channel test — In progress
+## [Sprint 25 — feat/natural-language-and-lookup] · Natural language, situation summary and channel test — Closing
+
+**Closing — 2026-12-01.** Everything is built and merged on the sprint branch (local, not yet pushed or deployed); the closing date, PR numbers and post-deploy results are added at the release.
 
 **Started — 2026-11-21 · branch: `feat/natural-language-and-lookup`.** Window: Nov 30 to Dec 6. Goal: the chat reads like a person wrote it, the user sees what the app understood and from which words, and a no-dialogue lookup tests whether people want a faster way in. Metric: share of started sessions (chat or lookup) that reach an actionable outcome (a facility shown plus a directions or 911 tap). Counter: emergent under-triage on the eval, which must hold.
 
 ### Scope
 
-- [ ] **1. Natural follow-up wording.** A real user found the questions robotic. Hypothesis (unverified): the formal wording comes from the CTAS source data. Rewrite the follow-up question bank in lay language and check for regressions on the lay-wording vignettes. One follow-up question per line.
-- [ ] **2. Tap-to-answer buttons.** Bounded questions (pain level, duration, yes/no) get buttons, with a typed fallback. Each tap sends canned text, so the eval path is unchanged.
-- [ ] **3. Situation summary with sources (extract and cite).** Shown under "what we understood from what you shared". After the classification is final, a separate call (it cannot change severity) returns quoted spans from the conversation, IDs from the closed set of CTAS elements (the question-bank items) and the already-decided severity. Deterministic checks decide what shows: each quote appears in the conversation text, each ID is in the closed set, severity matches the classifier and not below the floor. The block is rendered from the verified fields through a template; the model's free text never reaches the user, and any failed check sends the template via the groundedness gate. Links go to CTAS elements only (the SNOMED graph is off). It does not diagnose.
-- [ ] **4. Feedback.** Free-text box after the recommendation (with a no-personal-details note), and anonymous funnel events (start, recommendation, directions tap, 911 tap, thumbs; no PII).
-- [ ] **5. Channel test (a distribution hypothesis, not a roadmap).** Fix `/facilities/nearby` (coordinates column, expand-contract, old path keeps working). A no-dialogue "type a location, get the nearest facilities" route: no LLM, load-aware ranking, ER wait times, directions link, fixed 911 line. The same endpoint behind a web box and an MCP tool. Rate limits and per-source cost caps. Staging gets its own database and keys. ChatGPT app: feasibility note only; build or submit only if the test passes.
-  - **Built 2026-11-22/23, on by default (set `LOOKUP_ENABLED` to false to turn it off), local only, not deployed (deploy at the end of the sprint):** `POST /geocode` (the typed address becomes a point inside the Greater Toronto Area; no LLM, no directions), a landing-page box, and a map-first desktop arrival that shows the 3 nearest places with open popups, steps 3 → 5 → 10 → all within 10 km, and lets the visitor change the address from a collapsed chat rail. Limits: 20 lookups per minute per IP, a daily cap of 1000 geocode credits counted on cache misses, a 30-day cache. Counts only (`lookup_events`, migration 0006): a salted daily caller hash and the outcome, never the query text; blocked requests are not recorded. The typed text never reaches the URL (4-decimal coordinates only; the place name travels in navigation state). Sentry's outbound HTTP tracing is switched off because the Geoapify call carries the API key and the typed address in its query string, which also drops spans for the other outbound calls.
-  - **Not done:** no real Geoapify call has been made (checked against a local stand-in only); Geoapify's production terms are unconfirmed; the per-IP limit trusts the proxy's client-IP header, so a rotated header can bypass it (the daily cap still bounds the spend); the MCP tool, the ChatGPT note, the staging database and the `/facilities/nearby` coordinates fix are not started.
-- [ ] **6. Evidence.** One-shot comparison of a raw frontier model against the MediCoord pipeline on the 27 vignettes (under-triage and unsupported facility claims). Five short past-behavior conversations with the people who gave feedback, ending with an ask (an intro or a try).
-- [ ] **7. Escalation gate spec and invariant checks (merges the escalation gate deferred in Sprint 24).** A nightly deterministic job, no judge. Checks: (1) 911 before any 211 on emergent; (2) a replaced reply is a template, never raw JSON; (3) monotonicity: appending a floor-listed red-flag clause never lowers severity; (4) paraphrase invariance: flips between the original and lay sets, per vignette; (5) distractor invariance: 2 benign templated details per vignette. With the floor in shadow, monotonicity violations are reported together with the share the floor would fix (from its log), not as pass/fail. Mutants whose reply is replaced are excluded and counted separately. Hand-audit 20 mutants for meaning change and publish that rate. Mutant count is sized to the provider budget; every paid run is announced first.
-- [ ] **8. Day-1 chores.** The one-token Anthropic key check (needed before the fallback chain is scored in Sprint 26), and append-only `wait_times_history` logging (migration, grants, worker insert, no read path) so an arrival-time forecast stays possible in January.
-- [ ] **9. Roleplay pilot.** A 10-minute vignette roleplay at the end of each of the five conversations. Descriptive only (n=5), with consent and no real health data.
+- [x] **1. Natural follow-up wording.** Closed, not shipped: the natural style (`FOLLOWUP_STYLE`, off) left emergent under-triage above legacy in every round (best 14 of 48 against 11 of 48), so the legacy wording stays the default.
+  - **Leak fix:** raw model text such as "We need to output the function call" no longer reaches the patient (legacy 8 of 81 final replies, natural 21 before the fix, 0 after), and the final reply no longer names a condition.
+  - **Reasoning on screen:** the desktop triage card no longer shows the model's internal reasoning, which production shows until this release.
+- [x] **2. Tap-to-answer buttons.** Built behind `SLOT_BUTTONS_ENABLED` (off) for how long, when it started and how bad, but they showed in 4 of 27 conversations against a minimum of 8, so the flag stays off (see `docs/SLOT_BUTTONS_ROLLOUT.md`).
+- [x] **3. Situation summary with sources.** Merged behind a flag (off), with quotes checked against the conversation, a fixed template, and the nightly gate 7 of 7 with the flag on; links and wording still need a phone check.
+- [x] **4. Feedback and funnel events.** A comment box after either thumb, anonymous events for lookups, directions, 911 and thumbs (migrations 0006 to 0010), an updated disclosure page, and a Sentry fix that keeps chat text, addresses and coordinates out of error reports.
+- [x] **5. Channel test: lookup.** On by default (`LOOKUP_ENABLED`): a landing-page box and `POST /geocode` that return the nearest places inside the Greater Toronto Area with no LLM, capped at 20 per minute per IP and 1000 geocode credits a day.
+  - **Real Geoapify check (2026-12-01):** six calls resolved Toronto addresses and rejected nonsense, but Geoapify took 0.8 to 4 s per call, so the 3 s timeout failed several valid queries; the timeout is now 5 s with one retry (45 real calls: 0 failures against 3, median 0.75 s with the area filter, which is faster than without it).
+  - **Not done:** Geoapify's production terms are unconfirmed, the MCP tool and ChatGPT note are not started, and the `/facilities/nearby` coordinates fix is not started.
+- [x] **6. Evidence (reduced).** Six small and mid-tier models against the pipeline on the 27 lay vignettes (567 runs, about $0.72, branch `feat/t7-frontier-comparison`, not merged) gave no winner on emergent under-triage and did not test top frontier models.
+  - **Not done:** the five past-behavior conversations.
+- [x] **7. Escalation gate and invariant checks.** The nightly escalation job (911 before 211, no raw model text) is merged but has not run on GitHub yet, and the replay checks (474 of 474, no severity lowering found) sit on `feat/invariant-checks`, not merged.
+- [x] **8. Day-1 chores.** The Anthropic key was replaced and checked, and the `wait_times_history` logging is deferred.
+- [ ] **9. Roleplay pilot.** Deferred to a later sprint: it needs the five people from item 6, who are not named yet.
 
 ### Line in the sand
 
-Buttons: completion at least equal to typed, with fewer turns to recommendation. Lookup: median time to result under about 3 s, and at least 10 external lookups from at least 3 people. Build the ChatGPT app only if at least 3 of the 5 people describe a concrete past case, or the MCP tool gets external calls. The nightly gate must pass before any flag merges.
+Buttons stay off, so completion against typed was not tested. The lookup misses its 3 s line as built and has no external lookups yet because nothing is deployed. The final nightly gate on the release commit is still to run.
 
-### Miss response and cut order
-
-- Buttons revert to typed by flag; the lookup stays an internal fallback or a web feature with no packaging effort; if the frontier model wins on triage, say so.
-- Cut order: roleplay pilot and distractor invariance first, then the frontier comparison and the MCP wrapper, then the summary block. The feedback box and funnel events go last.
-- Reversible: buttons, lookup route, MCP tool and summary block each sit behind a flag; the chat path is untouched.
+The lookup is on by default and the buttons, natural wording and summary are off, each behind its own flag, so the chat path is untouched.
 
 ### Deferred
 
-- **Agentic map navigation (2026-11-21).** An LLM layer over the facility data that moves the map without clicks (open, pan, highlight, filter) from a typed request. It was conflated with the no-dialogue lookup in the original brainstorm and is a separate feature. Not scheduled; brainstorm first. Constraints to carry in: the model returns facility ids and code moves the map, each action passes deterministic checks, the 911 line is never skipped, behind a flag.
+- **Features:** the roleplay pilot (item 9), agentic map navigation (brainstorm first), the MCP tool and ChatGPT note, and restoring each chat's result when switching chats.
+- **Eval and wording:** the generic "Could you tell me more about your symptoms?" line (in all 9 missed emergencies) and a check of the eval patient scripts against their source cases (case 10c omits the collision), both with the natural wording work.
+- **Data and infrastructure:** a separate staging database and keys (Sprint 26 security pass, staging stays off), the "Walk-in / Clinic" label that can recommend a community service, and a check of server access logs for `lat` and `lng`.
 
 ### Carried over
 
-- From Sprint 24: the Anthropic key check (item 8); the escalation gate extension (item 7); the clinical reviewer for the red-flag list (none named; the floor and mismatch check stay in shadow); prompt-cache pinning (count failovers first); QR codes (to confirm); the open security items and the raw tool-call JSON rate on Groq (Sprint 26).
+- From Sprint 24: a named clinical reviewer for the red-flag list, prompt-cache pinning, and the open security items.
 - Storage: new work goes to plain Postgres; no new Supabase work.
-- **Not in this sprint:** agentic sufficiency, the open-weight shadow run, fallback scoring and the security pass (Sprint 26, Dec 14 to 20); conformal severity sets, arrival-time wait forecast and the other innovation candidates (January).
+- **Not in this sprint:** agentic sufficiency, the open-weight shadow run, fallback scoring and the security pass (Sprint 26, Dec 14 to 20); conformal severity sets and the arrival-time wait forecast (January).
 
 ---
 

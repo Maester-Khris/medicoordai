@@ -339,7 +339,7 @@ one `env_setting_invalid` warning.
 | `SUMMARY_TIMEOUT_SECONDS` | 4 (above 0) | How long the summary call may take; a slower call is dropped and the chat is unchanged |
 | `LOOKUP_MIN_CONFIDENCE_PERCENT` | 70 (1 to 100) | Lowest Geoapify match confidence a lookup result may have; below it the answer is `not_found` |
 | `LOOKUP_BBOX` | `-80.2,43.4,-78.8,44.1` | Lookup area, lng/lat min then max |
-| `LOOKUP_CALLER_SALT` | none | Salt for the daily caller hash in `lookup_events`; unset skips recording |
+| The lookup caller-hash salt | none | Salt for the daily caller hash in `lookup_events`; unset skips recording |
 | `RATE_LIMIT_LOOKUP_IP` | 20 | Lookups per IP per 60 s |
 | `LLM_TIMEOUT_SECONDS` | 30 (1 to 300) | Timeout of one provider call |
 | `LLM_PROVIDER` | `groq` | Single provider: `groq`, `openai` or `anthropic` |

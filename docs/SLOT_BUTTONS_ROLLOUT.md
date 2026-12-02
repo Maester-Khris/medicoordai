@@ -1,5 +1,7 @@
 # Tap-answer buttons: rollout and measurement
 
+**Status 2026-11-28: the buttons stay off.** A check with the legacy wording on 27 lay vignettes (one provider) showed buttons in 4 conversations, under the minimum of 8. The gate below, which compares against a natural-wording baseline, is outdated and was not run; turning the buttons on needs a new check with new pass rules. The live measurement queries for slot events return nothing while the buttons are off. The switches and migration notes still apply.
+
 Design: `docs/superpowers/specs/2026-11-24-tap-answer-slots-design.md`. The buttons cover the three questions the models really ask: how bad (`pain_band`), how long (`duration`) and when it started (`onset`). A tap is sent as ordinary text, so severity, the red-flag floor and the eval path are unchanged.
 
 ## Switches
