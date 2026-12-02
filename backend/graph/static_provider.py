@@ -5,6 +5,7 @@ artifacts/2026-07-19-graphrag-neo4j-integration-plan.md.
 """
 import json
 import re
+from collections.abc import Sequence
 from pathlib import Path
 
 from graph.base import GraphContext, GraphContextProvider, RedFlagMatch
@@ -50,6 +51,14 @@ class StaticLookupProvider(GraphContextProvider):
         tie-break, since max() with a key= returns the first maximal
         element it encounters while iterating in order."""
         matches = self._find_all_matches(text)
+        if not matches:
+            return None
+        return max(matches, key=lambda pair: len(pair[0]))[1]
+
+    def match_complaint(self, texts: Sequence[str]) -> dict | None:
+        matches: list[tuple[str, dict]] = []
+        for text in texts:
+            matches.extend(self._find_all_matches(text))
         if not matches:
             return None
         return max(matches, key=lambda pair: len(pair[0]))[1]

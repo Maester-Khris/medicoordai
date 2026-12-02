@@ -1,5 +1,5 @@
 // webapp/src/components/mobile/BottomSheet.tsx
-import { useEffect, useRef, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, type ReactNode } from 'react'
 import { motion, type PanInfo } from 'motion/react'
 import type { Message } from '@shared/types'
 import { OmniInputBox } from './OmniInputBox'
@@ -16,7 +16,9 @@ interface BottomSheetProps {
   onStateChange: (state: SheetState) => void
   heights: Record<SheetState, number>
   bottomOffset: number
+  sessionId: string | null
   messages: Message[]
+  answers?: { messageId: string; node: ReactNode } | null
   resultSlot: ReactNode
   /** Facilities tab content; shown instead of the thread while the sheet is in half. */
   listSlot: ReactNode
@@ -63,8 +65,8 @@ const STATUS_TEXT = {
 } as const
 
 export function BottomSheet({
-  state, onStateChange, heights, bottomOffset,
-  messages, resultSlot, listSlot, showEmergencyStrip, hasConversation, onNewConversation,
+  state, onStateChange, heights, bottomOffset, sessionId,
+  messages, answers, resultSlot, listSlot, showEmergencyStrip, hasConversation, onNewConversation,
   omniValue, onOmniChange, onSend, inputDisabled, onChipSelect,
   progressStage, locationNotice, busyText, starterPrompts,
 }: BottomSheetProps) {
@@ -80,7 +82,7 @@ export function BottomSheet({
     const reply = resultSlot ? el.querySelector<HTMLElement>('[data-last-assistant]') : null
     if (reply) el.scrollTop = Math.max(0, reply.offsetTop - el.offsetTop - 8)
     else el.scrollTop = el.scrollHeight
-  }, [messages.length, resultSlot, state, height])
+  }, [messages.length, resultSlot, state, height, answers?.messageId])
 
   const lastAssistantId = [...messages].reverse().find(m => m.role === 'assistant')?.id
 
@@ -153,10 +155,17 @@ export function BottomSheet({
             </button>
           )}
         </div>
-        {!showEmergencyStrip && <EmergencyCall variant="link" />}
+        {!showEmergencyStrip && <EmergencyCall variant="link" sessionId={sessionId} />}
         {state === 'half' ? listSlot : (
           <>
-            {messages.map(msg => <MessageBubble key={msg.id} msg={msg} isLastAssistant={msg.id === lastAssistantId} />)}
+            {messages.map(msg => (
+              <Fragment key={msg.id}>
+                <MessageBubble msg={msg} isLastAssistant={msg.id === lastAssistantId} />
+                {answers?.messageId === msg.id && (
+                  <div className="max-w-[85%]">{answers.node}</div>
+                )}
+              </Fragment>
+            ))}
             {resultSlot}
             {messages.length === 0 && (
               <SuggestionChips chips={starterPrompts} onSelect={onChipSelect} disabled={inputDisabled} />
@@ -167,7 +176,7 @@ export function BottomSheet({
 
       {/* Footer: pinned to the bottom of the sheet, above the keyboard */}
       <div className="flex-none px-4 pb-2 flex flex-col gap-2">
-        {showEmergencyStrip && <EmergencyCall variant="primary" onOpen={() => onStateChange('full')} />}
+        {showEmergencyStrip && <EmergencyCall variant="primary" sessionId={sessionId} onOpen={() => onStateChange('full')} />}
         {busyText && (
           <div role="status" data-testid="busy-banner" className="text-[12px]" style={{ color: '#E2F1F5' }}>
             {busyText}

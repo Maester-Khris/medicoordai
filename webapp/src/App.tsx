@@ -30,6 +30,7 @@ import { usePWAInstall } from './hooks/usePWAInstall'
 import { useNotificationPermission } from './hooks/useNotificationPermission'
 import { useAuth } from './auth/useAuth'
 import { useProfile } from './hooks/useProfile'
+import { readLookupAnchor } from './lib/lookupAnchor'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, isGuest, loading } = useAuth()
@@ -78,7 +79,9 @@ function AppInner() {
 
   const showOnboarding = Boolean(!isGuest && user && profile && !profile.getting_started_done)
 
-  const showGpsModal = geo.permission === "denied" && !gpsModalDismissed && !showOnboarding
+  // A visitor who typed an address does not need to be asked for GPS.
+  const [hasLookupAnchor] = useState(() => readLookupAnchor() !== null)
+  const showGpsModal = geo.permission === "denied" && !gpsModalDismissed && !showOnboarding && !hasLookupAnchor
 
   const showInstallModal =
     !isGuest &&

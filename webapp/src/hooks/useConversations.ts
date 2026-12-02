@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react"
 import { useAuth } from "../auth/useAuth"
 import { apiFetch } from "../lib/apiClient"
 import { nextBusyStep } from "../lib/busy"
-import type { Message, Session, ConversationsCache, ChatMessageResponse, BusyResponse } from "@shared/types"
+import type { Message, Session, ConversationsCache, ChatMessageResponse, BusyResponse, TappedAnswer } from "@shared/types"
 
 // 'busy': the server asked us to wait (the busy banner explains). 'failed': network error or non-OK answer.
 export type SendResult = ChatMessageResponse | "busy" | "failed"
@@ -14,7 +14,7 @@ interface UseConversationsResult {
   loading: boolean
   error: string | null
   busyUntil: number | null
-  sendMessage: (sessionId: string, content: string, coords?: { lat: number; lng: number } | null) => Promise<SendResult>
+  sendMessage: (sessionId: string, content: string, coords?: { lat: number; lng: number } | null, answer?: TappedAnswer) => Promise<SendResult>
   createSession: (firstMessage: string) => Promise<Session | null>
   loadOlderMessages: (sessionId: string, beforeId: string) => Promise<Message[]>
 }
@@ -80,6 +80,7 @@ export function useConversations(): UseConversationsResult {
     sessionId: string,
     content: string,
     coords?: { lat: number; lng: number } | null,
+    answer?: TappedAnswer,
   ): Promise<SendResult> => {
     // Resending is safe: a refused turn stored nothing on the server.
     for (let attempt = 0; ; attempt++) {
@@ -91,6 +92,7 @@ export function useConversations(): UseConversationsResult {
             session_id: sessionId,
             content,
             ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+            ...(answer ? { answer } : {}),
           }),
         })
       } catch {

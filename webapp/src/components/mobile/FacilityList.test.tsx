@@ -105,3 +105,13 @@ describe("FacilityList", () => {
     expect(host.textContent).toContain("Directions are not available for this place.")
   })
 })
+
+describe("FacilityList with an order set by the map", () => {
+  it("keeps the given order", () => {
+    act(() => root.render(
+      <FacilityList facilities={make(3).reverse()} loading={false} origin={ORIGIN} originIsFallback={false}
+        keepOrder onShowOnMap={onShowOnMap} onDirections={onDirections} />))
+    expect(rows()[0].textContent).toContain("Facility 2")
+    expect(rows()[2].textContent).toContain("Facility 0")
+  })
+})

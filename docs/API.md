@@ -153,6 +153,33 @@ Response 200:
 | 502 | No candidate could be routed |
 | 503 | Routing not configured, or the facility list is not loaded |
 
+### POST `/geocode`
+
+Turns an address typed on the landing page into a point. Public: no guest id and no sign-in.
+On unless `LOOKUP_ENABLED` is set to false (then 404 `disabled`); `/config` reports it as `lookup_enabled`.
+Results are cached 30 days (a miss for an unknown address, 1 hour). Only cache misses cost a
+Geoapify credit, up to `LOOKUP_DAILY_CAP` per UTC day; cached answers still resolve past the cap.
+The query text is never logged or stored.
+
+**Rate limit:** 20 per IP per 60 s (`RATE_LIMIT_LOOKUP_IP`).
+
+Request: `{ "text": "100 Queen St W" }` (1 to 120 characters, no control characters).
+
+Response 200: `{ "lat": 43.6525, "lng": -79.3841, "label": "100 Queen St W, Toronto, ON" }`
+
+Errors, each with body `{ "code": ... }`:
+
+| Status | `code` | When |
+|---|---|---|
+| 404 | `disabled` | Lookup is off |
+| 404 | `not_found` | No result inside `LOOKUP_BBOX` |
+| 422 | none (validation) | Empty, too long, control characters, or only punctuation |
+| 429 | `busy` | Per-IP limit; `Retry-After` is set |
+| 429 | `daily_cap` | Daily credit cap reached and the address is not cached |
+| 503 | `unavailable` | Geoapify failed or Redis is unreachable on a miss |
+
+---
+
 ### POST `/events`
 
 Guest-only measurement events. Body:
@@ -161,13 +188,19 @@ Guest-only measurement events. Body:
 { "type": "mode_changed", "session_id": "<uuid>", "mode": "walk", "duration_ms": 840 }
 ```
 
-| `type` | `mode` | `duration_ms` | Rows per session |
-|---|---|---|---|
-| `route_drawn` | optional | not allowed | one |
-| `mode_changed` | required | optional, 0–120000, browser time from click to redraw | many |
+| `type` | `session_id` | `mode` | `duration_ms` | `element_id` | Rows per session |
+|---|---|---|---|---|---|
+| `route_drawn` | required | optional | not allowed | not allowed | one |
+| `mode_changed` | required | required | optional, 0–120000, browser time from click to redraw | not allowed | many |
+| `summary_link_tapped` | required | not allowed | not allowed | required, `^[0-9]{3}(\.[0-9]+)?$` | many |
+| `lookup_shown` | forbidden | not allowed | required, 0–120000, address lookup to result shown | not allowed | every row (no session) |
+| `directions_tapped` | optional | not allowed | not allowed | not allowed | one when `session_id` is set; every row when omitted |
+| `call_911_tapped` | optional | not allowed | not allowed | not allowed | one when `session_id` is set; every row when omitted |
 
-Returns 204. `session_started` and `recommendation_shown` are written by the server and cannot be
-posted.
+Returns 204 (or 404 when `session_id` is given and does not belong to the guest).
+`session_started`, `recommendation_shown` and `summary_shown` (`summary_kind`: `verified` or
+`fallback`) are written by the server and cannot be posted; `summary_link_tapped` is the only
+summary event clients may post.
 
 ### GET `/facilities`
 
@@ -186,6 +219,56 @@ Response headers:
 A request with a matching `If-None-Match` gets `304` with the same headers and no body. The match is
 weak (RFC 9110): `W/"…"` matches `"…"`, and a comma-separated list matches if any tag does, because
 the hosting proxy compresses the body and then sends our tag back to the browser as `W/"…"`.
+
+### POST `/chat/message`: slot questions and tapped answers
+
+Both fields are inert until `SLOT_BUTTONS_ENABLED=true` (default off).
+
+- Response `question`: always present, `null` when the turn has no tappable question. Otherwise
+  `{"slot_type": "onset", "options": [{"id": "just_now", "label": "Just now", "text": "It just started."}, ...]}`
+  with options in display order for one of the three active slot types:
+  - `pain_band`: `mild`, `moderate`, `severe`, `worst`
+  - `duration`: `under_hour`, `few_hours`, `about_day`, `few_days`, `week_plus`
+  - `onset`: `just_now`, `today`, `yesterday`, `few_days_ago`, `over_week`
+
+  The question text itself is the assistant message; it is not stored on the message, so a reload
+  shows the text without buttons.
+- Request `answer` (optional): `{"slot_type": "onset", "option_id": "yesterday"}`. `content`
+  must equal that option's `text`. A tap that does not match the table, or one sent while the flag
+  is off, is handled as typed text. `yes_no_unsure` and unknown slot types are rejected (422).
+
+Settings: `FOLLOWUP_STYLE` (`legacy` default, or `natural`: one question per turn) and
+`SLOT_BUTTONS_ENABLED`. With both off, prompts, tools and responses are unchanged.
+
+Guest events written by the server only, closed ids, never message text: `slot_asked`
+(`slot_type`), `answer_tapped` (`slot_type`, `option_id`), and `summary_shown` (`summary_kind`:
+`verified` or `fallback`). They cannot be posted to `/events`; `summary_link_tapped` is the only
+summary event clients may post.
+
+### POST `/chat/message`: situation summary
+
+Inert until `SITUATION_SUMMARY_ENABLED=true` (default off). With the flag off the response is
+unchanged except `summary: null`.
+
+- Response `summary`: always present. `null` unless this is the final triage turn and a summary is
+  shown. Otherwise `{"kind": "verified" | "fallback", "severity": "...", "evidence": [...], "closing": "..."}`.
+  Each `evidence` item is `{"quote", "source", "source_url", "source_note", "claim", "element_id"}`, in
+  the order the patient reads it: their own words, the source, then the claim.
+- `verified`: a second model call proposed quotes and CTAS element ids, and code verified every one:
+  the quote is in one of the patient's messages (the text returned is the patient's own), the id is in
+  the closed set of 756 CTAS elements (a complaint is its `nacrs_code`, an indicator is
+  `<nacrs_code>.<n>`) and was offered for this conversation, and the severity is the classifier's and
+  not below the red-flag floor. The model's own text is never returned.
+- `fallback`: a check failed. No evidence, only the fixed closing line.
+- `null`: flag off, a capped or low-room conversation, no matching complaint, a timeout or provider
+  error, or nothing worth citing. The reply, severity and facility are never changed by the summary.
+- `source_url` is a verified page of the public CTAS Participant Manual (`#page=<PDF page>`), or `null`
+  with the citation text in `source`. A COT 2012 element has no link and a `source_note` saying so. The
+  summary is not stored on the message, so a reload shows none.
+- The wording is fixed and never says what the patient has: "So we looked at the warning signs for: ...".
+  For `emergent` the closing line carries the 911 line and nothing mentions 211.
+
+Settings: `SITUATION_SUMMARY_ENABLED` and `SUMMARY_TIMEOUT_SECONDS`.
 
 ### POST `/chat/message` when the server is busy
 
@@ -249,6 +332,15 @@ one `env_setting_invalid` warning.
 | `DEMO_DB_POOL_TIMEOUT_SECONDS` | 5 (1 to 60) | How long a request waits for a free connection |
 | `RATE_LIMIT_CHAT_GUEST`, `RATE_LIMIT_CHAT_IP` | 10, 30 | Chat messages per guest and per IP per 10 minutes |
 | `RATE_LIMIT_ROUTES_GUEST`, `RATE_LIMIT_ROUTES_IP` | 60, 180 | Route requests per guest and per IP per 10 minutes |
+| `LOOKUP_ENABLED` | on | `POST /geocode` and the landing page lookup box; set to false (or 0, no, off) to turn them off |
+| `TRUSTED_IP_HEADER` | x-forwarded-for | The one header the rate limiter reads the caller's address from (the right-most `X-Forwarded-For` hop); set `x-real-ip` only if the proxy overwrites it. A client can type any other header |
+| `LOOKUP_DAILY_CAP` | 1000 (1 or more) | Geoapify credits the lookup may spend per UTC day |
+| `SITUATION_SUMMARY_ENABLED` | off | The cited situation summary on the final triage turn (one extra model call); `true` or `1` turns it on |
+| `SUMMARY_TIMEOUT_SECONDS` | 4 (above 0) | How long the summary call may take; a slower call is dropped and the chat is unchanged |
+| `LOOKUP_MIN_CONFIDENCE_PERCENT` | 70 (1 to 100) | Lowest Geoapify match confidence a lookup result may have; below it the answer is `not_found` |
+| `LOOKUP_BBOX` | `-80.2,43.4,-78.8,44.1` | Lookup area, lng/lat min then max |
+| The lookup caller-hash salt | none | Salt for the daily caller hash in `lookup_events`; unset skips recording |
+| `RATE_LIMIT_LOOKUP_IP` | 20 | Lookups per IP per 60 s |
 | `LLM_TIMEOUT_SECONDS` | 30 (1 to 300) | Timeout of one provider call |
 | `LLM_PROVIDER` | `groq` | Single provider: `groq`, `openai` or `anthropic` |
 | `LLM_PROVIDER_CHAIN` | unset | Ordered fallback, for example `groq,openai,anthropic`. Wins over `LLM_PROVIDER` |

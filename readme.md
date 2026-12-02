@@ -12,7 +12,7 @@ It started as a 48-hour hackathon build (Toronto Tech Week 2025). The rebuild re
 
 ---
 
-## Current State (Sprint 24)
+## Current State (Sprint 25)
 
 | Area | Status |
 |---|---|
@@ -20,11 +20,14 @@ It started as a 48-hour hackathon build (Toronto Tech Week 2025). The rebuild re
 | Guest demo (anonymous guest ids, feedback and event capture) | Working |
 | LLM calls | Groq `gpt-oss-120b`, with Anthropic as fallback; per-provider circuit breaker, retries and a per-conversation token cap |
 | Facility routing | Geoapify Route Matrix (car, bike, bus, walk) with load-aware ranking and ER wait times from a 15-minute worker |
+| No-dialogue lookup (type a place, get the nearest facilities) | Built, on by default, release pending: Geoapify geocode, no LLM, rate limits and a daily credit cap |
+| Feedback and funnel events | Built, release pending: comment box, anonymous lookup, directions, 911 and thumbs events, Sentry no longer records chat text or addresses |
+| Situation summary, tap-answer buttons, natural follow-up wording | Built and **off by default**: the summary passed the nightly gate; the buttons and the natural wording failed their gates (see Symptom Understanding) |
 | Graph-assisted triage (SNOMED knowledge graph) | Built and measured, **off by default**: it does not beat the no-graph path yet (see Symptom Understanding) |
 | Load and scale | Measured to about 35 chat turns per second on one small instance (see Performance) |
 | Security | Reviewed in Sprint 23, 3 High findings fixed (see Security) |
 | Safety checks | Red-flag floor and emergency-mismatch check run in shadow (log only, awaiting a clinical reviewer); a groundedness guard replaces malformed replies with a template |
-| Cost guards | Token cap 22,000, admission off switch, retry budget, nightly eval gate |
+| Cost guards | Token cap 22,000, admission off switch, retry budget, nightly eval severity gate and a nightly escalation gate (911 before 211, no raw model text) |
 | Accounts, emergency-contact alerts, analytics, admin | Out of scope for this phase |
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
@@ -53,6 +56,7 @@ Sprint details: [CHANGELOG.md](CHANGELOG.md) (Sprint 22).
 | 60-minute soak | 93,322 turns, 0 failures, p95 2.6 s, memory flat (+0.2%) |
 | Breakpoint run | 14,238 turns, 0 failures; past ~60 turns in flight it queues instead of failing |
 | DB pool sizing | measured: pool 5 beats 10 and 20 on one vCPU (control run reproduced) |
+| Lookup geocode (30 real calls) | median 0.75 s, p90 1.4 s, 0 failures; 5 s timeout with one retry; Geoapify itself varies 0.8 to 4 s |
 
 Next: an async database pool and a 2-worker box, re-measured with the same ladder.
 
@@ -133,7 +137,8 @@ One workflow (`.github/workflows/eval-gate.yml`) protects the production no-grap
 2. **Regression on under-triage.** On a PR with the `run-eval` label. It fails if an emergent sentinel is under-triaged, if 2 or more other sentinels differ from the baseline, or if a sentinel is missing.
 3. **Retry of skipped conversations.** A conversation skipped by a Groq error is retried once; a sentinel still missing fails the gate.
 4. **Calibration and limits.** Calibrated on 30 conversations of the no-graph leg: accuracy 73.3%, under-triage 23.3%, in line with the table above. Three cases that held on the Ollama baseline did not hold on Groq (one urgent, two emergent under-triaged), so they are reported but cannot fail the gate: only 5 emergent cases are protected, and why those two under-triage on Groq is not investigated. The first run on the Sprint 24 code passed 7 of 7 after one retry. It has since passed in CI on the Sprint 24 pull request.
-5. **Not covered yet.** Escalation tests and in-conversation security tests are planned, not built.
+5. **Escalation gate.** A second nightly job checks the same saved conversations for 911 before 211 and for raw model text in a replaced reply, with no judge and no extra provider calls; it starts after the Sprint 25 release reaches `main`. It checks order and format, not meaning.
+6. **Not covered yet.** Replay checks (severity lowering, paraphrase and distractor invariance) are built on a separate branch and in-conversation security tests are planned.
 
 ---
 

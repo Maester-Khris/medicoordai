@@ -5,6 +5,7 @@ as one database role, so this module is what keeps one guest out of another gues
 Ids are returned as text and `guest_id` is exposed as `user_id`, so rows match the API contract
 (`Session` / `Message` in shared/types.ts) the Supabase path already serves.
 """
+from typing import Literal
 from uuid import UUID
 
 import demo_db
@@ -154,10 +155,39 @@ def upsert_feedback(guest_id: str, session_id: str, message_id: str, thumb: str,
 def record_event(
     guest_id: str,
     event_type: str,
-    session_id: str,
+    session_id: str | None,
     mode: str | None = None,
     duration_ms: int | None = None,
 ) -> bool:
+    if session_id is not None:
+        if not _is_uuid(session_id):
+            return False
+        owned = demo_db.fetch_one(
+            "select 1 as ok from sessions where id = %s and guest_id = %s", (session_id, guest_id)
+        )
+        if owned is None:
+            return False
+    # the conflict target must repeat the predicate of the partial unique index (revision 0009);
+    # rows with a null session_id are outside the unique index, so every one is kept
+    demo_db.execute(
+        """
+        insert into events (guest_id, session_id, type, mode, duration_ms) values (%s, %s, %s, %s, %s)
+        on conflict (session_id, type) where session_id is not null
+            and type not in ('mode_changed', 'slot_asked', 'answer_tapped', 'summary_shown', 'summary_link_tapped') do nothing
+        """,
+        (guest_id, session_id, event_type, mode, duration_ms),
+    )
+    return True
+
+
+def record_slot_event(
+    guest_id: str,
+    event_type: Literal["slot_asked", "answer_tapped"],
+    session_id: str,
+    slot_type: str,
+    option_id: str | None = None,
+) -> bool:
+    """Closed ids only, never message text. False for a malformed or unowned session."""
     if not _is_uuid(session_id):
         return False
     owned = demo_db.fetch_one(
@@ -165,13 +195,33 @@ def record_event(
     )
     if owned is None:
         return False
-    # the conflict target must repeat the predicate of the partial unique index (revision 0005)
+    # these types are outside the partial unique index (revision 0007), so every row is kept
     demo_db.execute(
-        """
-        insert into events (guest_id, session_id, type, mode, duration_ms) values (%s, %s, %s, %s, %s)
-        on conflict (session_id, type) where session_id is not null and type <> 'mode_changed' do nothing
-        """,
-        (guest_id, session_id, event_type, mode, duration_ms),
+        "insert into events (guest_id, session_id, type, slot_type, option_id) values (%s, %s, %s, %s, %s)",
+        (guest_id, session_id, event_type, slot_type, option_id),
+    )
+    return True
+
+
+def record_summary_event(
+    guest_id: str,
+    event_type: Literal["summary_shown", "summary_link_tapped"],
+    session_id: str,
+    summary_kind: str | None = None,
+    element_id: str | None = None,
+) -> bool:
+    """Closed ids only, never message text. False for a malformed or unowned session."""
+    if not _is_uuid(session_id):
+        return False
+    owned = demo_db.fetch_one(
+        "select 1 as ok from sessions where id = %s and guest_id = %s", (session_id, guest_id)
+    )
+    if owned is None:
+        return False
+    # these types are outside the partial unique index (revision 0009), so every row is kept
+    demo_db.execute(
+        "insert into events (guest_id, session_id, type, summary_kind, element_id) values (%s, %s, %s, %s, %s)",
+        (guest_id, session_id, event_type, summary_kind, element_id),
     )
     return True
 

@@ -20,9 +20,16 @@ export default function DataDisclosurePage() {
     {
       data: 'Guest demo: feedback and usage events',
       badge: 'Kept',
-      why: 'Your thumbs up/down and optional comment, and three counters (conversation started, recommendation shown, route drawn), tell us whether the demo works.',
-      stored: 'Demo database, linked only to the random browser ID. No IP address is stored; it is used for ten minutes, in hashed form, to limit abuse.',
+      why: 'Your thumbs up or down and optional comment, and usage records, tell us whether the demo works. The records are: conversation started, recommendation shown, route drawn, travel mode changed (with how long the redraw took), follow-up question asked, answer tapped, situation summary shown (checked or not), summary link tapped, address lookup shown (with how long it took), directions tap and 911 button tap.',
+      stored: 'Demo database, linked only to the random browser ID. The records of a shown address lookup and of taps after it use the same random browser ID as chat. Usage records hold no address, location or message text; answer, summary and link records hold fixed codes. No IP address is stored with them; it is used for ten minutes, in hashed form, to limit abuse.',
       shared: 'Never shared.'
+    },
+    {
+      data: 'Guest demo: address lookup',
+      badge: 'No account',
+      why: 'Shows care near the address or neighbourhood you type.',
+      stored: 'Our database does not keep the text you type. The matched address and its coordinates are cached for 30 days under a hash of the typed text, or for one hour when nothing is found, with nothing that identifies you. A lookup counter stores the day, the result (found, found in cache, not found or daily limit) and a salted daily hash of your IP address, not the address you searched. Your IP address is also kept for one minute, in hashed form, to limit abuse.',
+      shared: 'The typed text is sent by our server to Geoapify to find it on the map. The found location is sent to our server to list care near it. The page address in your browser keeps the coordinates, rounded to about 11 metres.'
     },
     {
       data: 'Email address',
@@ -56,8 +63,8 @@ export default function DataDisclosurePage() {
       data: 'Application diagnostic logs',
       badge: 'Operational',
       why: 'Used to capture front-end rendering exceptions, software crashes, and connection failures.',
-      stored: 'Sentry diagnostics registry.',
-      shared: 'Shared only with Sentry monitoring servers. Content inputs are masked.'
+      stored: 'Sentry diagnostics registry. Reports from our server leave out request contents and the values our code was working with. Map coordinates are removed from page and request addresses before a report is sent. We do not use session replay.',
+      shared: 'Shared only with Sentry monitoring servers.'
     },
     {
       data: 'Notification device token',
@@ -79,7 +86,7 @@ export default function DataDisclosurePage() {
     <LegalPageLayout
       title="Data Disclosure"
       description="An itemized breakdown of every piece of data MediCoord AI collects, why it's collected, where it's stored, and who it's shared with."
-      lastUpdated="October 7, 2026"
+      lastUpdated="November 28, 2026"
     >
       <p className="text-sm md:text-body-md text-[#85A4B1] leading-relaxed">
         MediCoord AI is built on real Canadian public health data — no simulated locations, no synthetic wait times.

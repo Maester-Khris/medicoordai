@@ -684,3 +684,144 @@ class TestHistoryComesFromTheStore:
             assert client.get("/chat/sessions").status_code == 200
             assert client.get("/chat/sessions").status_code == 200
         assert read.call_count == 2
+
+
+# ── Slot questions and tapped answers ─────────────────────────────────────────
+
+_QUESTION = {"slot_type": "onset", "options": [
+    {"id": "just_now", "label": "Just now", "text": "It just started."},
+    {"id": "today", "label": "Earlier today", "text": "Earlier today."},
+    {"id": "yesterday", "label": "Yesterday", "text": "Yesterday."},
+    {"id": "few_days_ago", "label": "A few days ago", "text": "A few days ago."},
+    {"id": "over_week", "label": "Over a week ago", "text": "More than a week ago."}]}
+_TAP = {"slot_type": "onset", "option_id": "yesterday"}
+
+
+def _slot_turn(result_extra: dict, content: str = "hi", answer: dict | None = None, guest: bool = True):
+    """One /chat/message turn with the agent replying `result_extra`; returns (response, record_slot_event mock)."""
+    agent = MagicMock()
+    agent.respond = AsyncMock(return_value={
+        "response": "Does it hurt?", "severity": None, "reasoning": None, "recommended_facility": None,
+        "nearby_facilities": [], "turn_type": "followup", **result_extra,
+    })
+    body = {"session_id": FAKE_SESSION_ID, "content": content, **({"answer": answer} if answer else {})}
+    client = _guest_client() if guest else TestClient(_make_test_app())
+    with patch("routers.chat.check_rate_limit", return_value=None), \
+         patch("routers.chat.add_message", side_effect=[_msg("user"), _msg("assistant")]), \
+         patch("routers.chat.get_agent", return_value=agent), \
+         patch("db.supabase_select", return_value=None), \
+         patch("routers.chat.guest_store.record_slot_event") as record:
+        return client.post("/chat/message", json=body), record, agent
+
+
+class TestSlotQuestions:
+    def test_a_valid_tap_records_answer_tapped_and_the_agent_gets_the_text(self, monkeypatch):
+        monkeypatch.setenv("SLOT_BUTTONS_ENABLED", "true")
+        resp, record, agent = _slot_turn({}, content="Yesterday.", answer=_TAP)
+        assert resp.status_code == 200
+        record.assert_called_once_with(FAKE_USER_ID_STR, "answer_tapped", FAKE_SESSION_ID, "onset", "yesterday")
+        assert agent.respond.call_args.kwargs["user_message"] == "Yesterday."
+
+    @pytest.mark.parametrize("content,answer", [
+        ("Yesterday", _TAP),  # text does not match the option
+        ("Yesterday.", {"slot_type": "onset", "option_id": "maybe"}),  # unknown option
+        ("Yesterday.", {"slot_type": "onset", "option_id": "mild"}),  # option id of another slot
+    ])
+    def test_a_tap_that_does_not_match_the_table_is_typed(self, monkeypatch, content, answer):
+        monkeypatch.setenv("SLOT_BUTTONS_ENABLED", "true")
+        resp, record, _ = _slot_turn({}, content=content, answer=answer)
+        assert resp.status_code == 200
+        record.assert_not_called()
+
+    def test_a_tap_with_the_retired_slot_type_is_a_422(self, monkeypatch):
+        monkeypatch.setenv("SLOT_BUTTONS_ENABLED", "true")
+        resp, record, _ = _slot_turn({}, content="Yes.", answer={"slot_type": "yes_no_unsure", "option_id": "yes"})
+        assert resp.status_code == 422
+        record.assert_not_called()
+
+    def test_a_tap_while_the_flag_is_off_is_typed(self, monkeypatch):
+        monkeypatch.delenv("SLOT_BUTTONS_ENABLED", raising=False)
+        resp, record, _ = _slot_turn({}, content="Yesterday.", answer=_TAP)
+        assert resp.status_code == 200
+        record.assert_not_called()
+
+    def test_a_response_with_a_question_records_slot_asked(self, monkeypatch):
+        monkeypatch.setenv("SLOT_BUTTONS_ENABLED", "true")
+        resp, record, _ = _slot_turn({"question": _QUESTION})
+        assert resp.json()["question"] == _QUESTION
+        record.assert_called_once_with(FAKE_USER_ID_STR, "slot_asked", FAKE_SESSION_ID, "onset", None)
+
+    def test_the_question_key_is_always_present_and_null_without_one(self):
+        resp, record, _ = _slot_turn({})
+        assert resp.json()["question"] is None
+        record.assert_not_called()
+
+    def test_non_guest_actors_record_no_events(self, monkeypatch):
+        monkeypatch.setenv("SLOT_BUTTONS_ENABLED", "true")
+        resp, record, _ = _slot_turn({"question": _QUESTION}, content="Yesterday.", answer=_TAP, guest=False)
+        assert resp.status_code == 200 and resp.json()["question"] == _QUESTION
+        record.assert_not_called()
+
+    def test_an_event_write_failure_never_fails_the_request(self, monkeypatch):
+        monkeypatch.setenv("SLOT_BUTTONS_ENABLED", "true")
+        agent = MagicMock()
+        agent.respond = AsyncMock(return_value={
+            "response": "Does it hurt?", "severity": None, "reasoning": None, "recommended_facility": None,
+            "nearby_facilities": [], "turn_type": "followup", "question": _QUESTION})
+        with patch("routers.chat.check_rate_limit", return_value=None), \
+             patch("routers.chat.add_message", side_effect=[_msg("user"), _msg("assistant")]), \
+             patch("routers.chat.get_agent", return_value=agent), \
+             patch("routers.chat.guest_store.record_slot_event", side_effect=RuntimeError("db down")):
+            resp = _guest_client().post("/chat/message", json={"session_id": FAKE_SESSION_ID, "content": "hi"})
+        assert resp.status_code == 200 and resp.json()["question"] == _QUESTION
+
+
+# ── Situation summary field ───────────────────────────────────────────────────
+
+_SUMMARY = {"kind": "fallback", "severity": "urgent", "evidence": [],
+            "closing": "Based on what you shared, we assessed this as urgent."}
+
+
+class TestSituationSummaryField:
+    def test_a_triage_turn_passes_the_summary_through(self):
+        resp, _, _ = _slot_turn({"turn_type": "triage", "severity": "urgent", "reasoning": "r", "summary": _SUMMARY})
+        assert resp.status_code == 200
+        assert resp.json()["summary"] == _SUMMARY
+
+    def test_a_turn_without_a_summary_returns_null(self):
+        resp, _, _ = _slot_turn({})
+        assert resp.status_code == 200
+        assert resp.json()["summary"] is None
+
+
+class TestSummaryShownEvent:
+    def _turn(self, extra: dict, guest: bool = True, side_effect: Exception | None = None):
+        agent = MagicMock()
+        agent.respond = AsyncMock(return_value={
+            "response": "ok", "severity": "urgent", "reasoning": "r", "recommended_facility": None,
+            "nearby_facilities": [], "turn_type": "triage", **extra})
+        client = _guest_client() if guest else TestClient(_make_test_app())
+        with patch("routers.chat.check_rate_limit", return_value=None), \
+             patch("routers.chat.add_message", side_effect=[_msg("user"), _msg("assistant")]), \
+             patch("routers.chat.get_agent", return_value=agent), \
+             patch("db.supabase_select", return_value=None), \
+             patch("routers.chat.guest_store.record_summary_event", side_effect=side_effect) as record:
+            resp = client.post("/chat/message", json={"session_id": FAKE_SESSION_ID, "content": "hi"})
+        return resp, record
+
+    def test_a_shown_summary_records_its_kind_and_nothing_else(self):
+        resp, record = self._turn({"summary": _SUMMARY})
+        assert resp.status_code == 200
+        record.assert_called_once_with(FAKE_USER_ID_STR, "summary_shown", FAKE_SESSION_ID, "fallback", None)
+
+    def test_no_summary_records_nothing(self):
+        _, record = self._turn({})
+        record.assert_not_called()
+
+    def test_a_signed_in_user_records_nothing(self):
+        _, record = self._turn({"summary": _SUMMARY}, guest=False)
+        record.assert_not_called()
+
+    def test_a_write_failure_never_fails_the_request(self):
+        resp, _ = self._turn({"summary": _SUMMARY}, side_effect=RuntimeError("db down"))
+        assert resp.status_code == 200 and resp.json()["summary"] == _SUMMARY

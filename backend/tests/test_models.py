@@ -131,3 +131,36 @@ def test_mode_changed_duration_is_bounded(duration: int) -> None:
 def test_duration_is_rejected_on_route_drawn() -> None:
     with pytest.raises(ValidationError):
         GuestEventRequest(type="route_drawn", session_id=_SID, mode="car", duration_ms=5)
+
+
+def test_send_message_request_accepts_a_body_with_and_without_a_tapped_answer() -> None:
+    from models import SendMessageRequest
+
+    assert SendMessageRequest(session_id=_SID, content="Yes.").answer is None
+    tapped = SendMessageRequest(
+        session_id=_SID, content="Yesterday.", answer={"slot_type": "onset", "option_id": "yesterday"}
+    )
+    assert tapped.answer is not None and tapped.answer.option_id == "yesterday"
+
+
+@pytest.mark.parametrize("slot", ["yes_no_unsure", "bogus"])
+def test_a_retired_or_unknown_slot_type_is_rejected_on_a_tapped_answer(slot: str) -> None:
+    from models import SendMessageRequest
+
+    with pytest.raises(ValidationError):
+        SendMessageRequest(session_id=_SID, content="Yes.", answer={"slot_type": slot, "option_id": "yes"})
+
+
+def test_geocode_request_strips_and_validates_text() -> None:
+    from models import GeocodeRequest
+
+    assert GeocodeRequest(text="  100 Queen St W ").text == "100 Queen St W"
+    for bad in ("", "   ", "x" * 121, "a\x00b"):
+        with pytest.raises(ValidationError):
+            GeocodeRequest(text=bad)
+
+
+def test_app_config_serializes_lookup_enabled() -> None:
+    cfg = AppConfig(demo_mode=True, starter_prompts=[], downtown_fallback={"lat": 1.0, "lng": 2.0},
+                    modes_enabled=["car"], lookup_enabled=True)
+    assert cfg.model_dump()["lookup_enabled"] is True

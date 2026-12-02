@@ -1,4 +1,5 @@
 import re
+from typing import Literal
 
 from graph.base import GraphContext
 
@@ -65,8 +66,50 @@ When you have enough information: call triage_response immediately.
 """
 
 
-def build_system_prompt(max_followups: int = 4) -> str:
-    return TRIAGE_SYSTEM_PROMPT.format(max_followups=max_followups)
+# The natural style swaps only the first-turn step and the Response Style section of the legacy
+# text; the severity scale, criteria, emergency exception and hard rules are shared, untouched.
+_LEGACY_FIRST_TURN = (
+    "1. FIRST message: acknowledge the patient's concern. Ask 2-3 focused "
+    "clarifying questions. Do NOT call triage_response on this turn."
+)
+_NATURAL_FIRST_TURN = (
+    "1. FIRST message: acknowledge the patient's concern in one sentence, then ask the single "
+    "most useful question. Do NOT call triage_response on this turn."
+)
+_LEGACY_STYLE = (
+    "When asking follow-up questions: ask all questions in a single message.\n"
+    "When you have enough information: call triage_response immediately.\n"
+)
+_NATURAL_STYLE = """\
+When asking follow-up questions:
+- Ask one question per turn. Only when two questions are closely related may you ask two. \
+Ask at most two, and put them on separate lines.
+- Never use a numbered list or bullets for questions.
+- Do not ask for anything the patient has already told you.
+- Use plain everyday words, not medical terms, and keep it short and warm.
+When you have enough information: call triage_response immediately.
+"""
+_SLOT_BUTTONS_STYLE = """\
+- When your single question matches one of these, call ask_slot and put the question in its question \
+argument (one short warm sentence with exactly one question mark; you may also write it as your message): \
+slot_type "pain_band" for how bad or how severe the pain or symptom is; "duration" for how long it has \
+lasted; "onset" for when or how it started. Never call ask_slot together with triage_response, and never \
+for any other kind of question.
+"""
+
+
+def build_system_prompt(
+    max_followups: int = 4,
+    style: Literal["legacy", "natural"] = "legacy",
+    slot_buttons: bool = False,
+) -> str:
+    text = TRIAGE_SYSTEM_PROMPT.format(max_followups=max_followups)
+    if style != "natural":
+        return text
+    style_block = _NATURAL_STYLE.replace(
+        "When you have enough information", (_SLOT_BUTTONS_STYLE if slot_buttons else "") + "When you have enough information"
+    )
+    return text.replace(_LEGACY_FIRST_TURN, _NATURAL_FIRST_TURN).replace(_LEGACY_STYLE, style_block)
 
 
 def _sanitise_patient_field(value: str) -> str:

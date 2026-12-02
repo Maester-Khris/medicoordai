@@ -9,6 +9,7 @@ const DEFAULT_MODE: TravelModeKey = "car"
 
 const DEFAULT_STATE: TriageUIState = {
   active: false,
+  sessionId: null,
   severity: null,
   reasoning: null,
   recommendedFacility: null,
@@ -54,12 +55,14 @@ export function useTriageState() {
   ) => {
     const requestId = ++requestRef.current
     cacheRef.current = new Map()
-    sessionRef.current = sessionId ?? null
+    const resolvedSessionId = sessionId ?? null
+    sessionRef.current = resolvedSessionId
 
     if (!result.recommended_facility) {
       commit({
         ...DEFAULT_STATE,
         active: true,
+        sessionId: resolvedSessionId,
         severity: result.severity,
         reasoning: result.reasoning,
         nearbyFacilities: result.nearby_facilities,
@@ -71,6 +74,7 @@ export function useTriageState() {
     const base: TriageUIState = {
       ...DEFAULT_STATE,
       active: true,
+      sessionId: resolvedSessionId,
       severity: result.severity,
       reasoning: result.reasoning,
       recommendedFacility: result.recommended_facility,

@@ -5,6 +5,8 @@ name: Eval gate
 # hosted model, which no code change would trigger. The gate protects the production (no-graph) path: seven cases that were right on
 # every recorded baseline run must still be right. It catches gross breaks (a prompt, parser or provider
 # change), not subtle drift. Design: CHANGELOG.md, Sprint 23, item 6.
+# A second job (`escalation-gate`) checks that emergent replies put 911 before any 211 and that no
+# raw model text reaches a patient; it makes no provider calls and is separate from the severity gate and from any security gate.
 
 on:
   pull_request:
@@ -96,5 +98,63 @@ jobs:
           gh issue create --repo "$GITHUB_REPOSITORY" \
             --title "Nightly eval gate failed ($(date -u +%F))" \
             --body "The sentinel gate failed on the production configuration. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  escalation-gate:
+    name: Escalation gate (911 order and reply safety)
+    needs: eval-gate
+    # Runs after a failed severity gate too, but not after a cancelled run.
+    if: ${{ !cancelled() && needs.eval-gate.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: "pip install --only-binary :all: -r requirements.txt"
+
+      - name: Run scripted escalation checks
+        run: pytest -q -p no:cacheprovider tests/llm/test_escalation_gate.py
+        env:
+          SUPABASE_URL: http://localhost:1
+          SUPABASE_SERVICE_ROLE_KEY: dummy
+          UPSTASH_REDIS_URL: redis://localhost:6379/0
+
+      - name: Download the sentinel conversations
+        if: always()
+        uses: actions/download-artifact@v4
+        with:
+          name: eval-gate-conversations
+          path: ${{ runner.temp }}
+
+      - name: Check the saved conversations
+        if: always()
+        run: |
+          python -m scripts.symptom_eval.escalation_checks \
+            --checkpoint "$RUNNER_TEMP/gate.jsonl" \
+            --baseline scripts/symptom_eval/baselines/off-lay-sentinels.json | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"
+
+      - name: Open an issue when the nightly run fails
+        if: failure() && github.event_name == 'schedule'
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Nightly escalation gate failed ($(date -u +%F))" \
+            --body "The escalation gate failed on the production configuration. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,5 +1,5 @@
 // webapp/src/components/mobile/MobileLayout.tsx
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useConfig } from "../../hooks/useConfig"
 import { FALLBACK_NOTICE, requestLocation, resolveDemoCoords } from "../../lib/demoLocation"
 import type {
@@ -9,7 +9,11 @@ import type {
   ConversationsCache,
   TriageResult,
   TravelModeKey,
+  AnswerQuestion,
+  AnswerOption,
+  TappedAnswer,
 } from '@shared/types'
+import { AnswerButtons } from '../chat/AnswerButtons'
 import { MapPanel } from '../map'
 import { MobileTopBar } from './MobileTopBar'
 import { DrawerMenu } from './DrawerMenu'
@@ -27,6 +31,7 @@ import { useNextActions } from '../../hooks/useNextActions'
 import type { SendResult } from '../../hooks/useConversations'
 import { failureMessage } from '../../lib/sendFailure'
 import { busyMessage } from '../../lib/busy'
+import { readLookupAnchor } from '../../lib/lookupAnchor'
 
 interface MobileLayoutProps {
   facilities: Facility[]
@@ -35,7 +40,8 @@ interface MobileLayoutProps {
   sendMessage: (
     sessionId: string,
     content: string,
-    coords?: { lat: number; lng: number } | null
+    coords?: { lat: number; lng: number } | null,
+    answer?: TappedAnswer
   ) => Promise<SendResult>
   createSession: (firstMessage: string) => Promise<Session | null>
   loadOlderMessages: (sessionId: string, beforeId: string) => Promise<Message[]>
@@ -65,21 +71,37 @@ export function MobileLayout({
   const { user, isGuest } = useAuth()
   const config = useConfig()
   const [usingFallbackLocation, setUsingFallbackLocation] = useState(false)
+  const [lookupAnchor] = useState(readLookupAnchor)
   const geo = useGeolocation()
   const { triage, applyTriageResult, changeMode, reset: triageReset } = useTriageState()
-  const { getDirections } = useNextActions()
 
   // Chat state (previously in AiAssistantTab)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
+  // Directions and 911 taps are credited to the chat that produced the result on screen.
+  const tapSessionId = triage.active ? triage.sessionId : activeSessionId
+  const { getDirections } = useNextActions(tapSessionId)
   const [messages, setMessages] = useState<Message[]>([])
   const [omniValue, setOmniValue] = useState('')
   const [progressStage, setProgressStage] = useState<ProgressStage>('idle')
+  const [pendingQuestion, setPendingQuestion] = useState<{ question: AnswerQuestion; messageId: string; label: string } | null>(null)
+  const [chosenId, setChosenId] = useState<string | null>(null)
+  const [answerKey, setAnswerKey] = useState(0)
+  // Counts "New conversation": a reply sent before the latest one must not reach the screen.
+  const conversationRef = useRef(0)
 
   // Nav
   const [sheetState, setSheetState] = useState<SheetState>('peek')
   const geometry = useSheetGeometry()
   const [highlightRequest, setHighlightRequest] = useState<HighlightRequest | null>(null)
+  const [nearestPlaceIds, setNearestPlaceIds] = useState<string[] | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
+
+  // While the map's nearest view is active, the list shows only those facilities in the same distance order.
+  const listedFacilities = useMemo(() => {
+    if (nearestPlaceIds === null) return facilities
+    const byId = new Map(facilities.filter(f => f.id != null).map(f => [f.id as string, f]))
+    return nearestPlaceIds.flatMap(id => byId.get(id) ?? [])
+  }, [facilities, nearestPlaceIds])
 
   // Mode derived from triage state
   const mode = triage.active ? 'recommendation' : 'browse'
@@ -99,12 +121,15 @@ export function MobileLayout({
   }, [user]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleNewConversation = useCallback(() => {
+    conversationRef.current += 1
     triageReset()
     setHighlightRequest(null)
     setActiveSessionId(null)
     setMessages([])
     setOmniValue('')
     setProgressStage('idle')
+    setPendingQuestion(null)
+    setChosenId(null)
   }, [triageReset])
 
   const handleApplyTriage = useCallback(async (
@@ -115,11 +140,20 @@ export function MobileLayout({
     await applyTriageResult(result, coords, sessionId)
   }, [applyTriageResult])
 
-  const handleSend = useCallback(async (starter?: string) => {
+  const handleSend = useCallback(async (starter?: string, answer?: TappedAnswer) => {
     const text = (starter ?? omniValue).trim()
     if (!text || !user || busyUntil !== null) return
-    setOmniValue('')
+    if (answer) {
+      setChosenId(answer.option_id)
+    } else {
+      setPendingQuestion(null)
+      setChosenId(null)
+      setOmniValue('')
+    }
     setSheetState('full')
+    // Read before any wait, so a new conversation started during one of them is noticed.
+    const startedIn = conversationRef.current
+    const onScreen = () => conversationRef.current === startedIn
 
     let coords = geo.coords
     if (!coords) coords = await requestLocation(geo.requestOnce, config)
@@ -132,12 +166,14 @@ export function MobileLayout({
     if (!sid) {
       const session = await createSession(text)
       if (!session) {
-        setOmniValue(text)
+        if (!onScreen()) return
+        if (!answer) setOmniValue(text)
         setMessages(prev => [...prev, failureMessage('', user.id)])
         return
       }
       sid = session.id
-      setActiveSessionId(sid)
+      // The message is still sent if the visitor moved on; only the screen is left alone.
+      if (onScreen()) setActiveSessionId(sid)
     }
 
     const optimisticMsg: Message = {
@@ -148,17 +184,24 @@ export function MobileLayout({
       content: text,
       created_at: new Date().toISOString(),
     }
-    setMessages(prev => [...prev, optimisticMsg])
-    setProgressStage('typing')
+    if (onScreen()) {
+      setMessages(prev => [...prev, optimisticMsg])
+      setProgressStage('typing')
+    }
 
-    const response = await sendMessage(sid, text, coords)
+    const response = answer
+      ? await sendMessage(sid, text, coords, answer)
+      : await sendMessage(sid, text, coords)
+    if (!onScreen()) return
     if (response === 'busy' || response === 'failed') {
       // Keep the text for a retry; the busy banner already explains a busy answer.
       setMessages(prev => {
         const kept = prev.filter(m => m.id !== optimisticMsg.id)
         return response === 'failed' ? [...kept, failureMessage(sid, user.id)] : kept
       })
-      setOmniValue(text)
+      if (!answer) setOmniValue(text)
+      setChosenId(null)
+      setAnswerKey(k => k + 1)
       setProgressStage('idle')
     } else {
       const cleaned = {
@@ -170,12 +213,20 @@ export function MobileLayout({
         optimisticMsg,
         cleaned,
       ])
+      setChosenId(null)
       if (response.triage) {
+        setPendingQuestion(null)
         setProgressStage('analyzing')
         await handleApplyTriage(response.triage, coords, sid)
+        if (!onScreen()) return
         setProgressStage('complete')
         setTimeout(() => setProgressStage('idle'), 800)
       } else {
+        setPendingQuestion(
+          response.question
+            ? { question: response.question, messageId: cleaned.id, label: cleaned.content }
+            : null,
+        )
         setProgressStage('idle')
       }
     }
@@ -194,6 +245,21 @@ export function MobileLayout({
   const feedback = isGuest && activeSessionId && lastAssistant
     ? { sessionId: activeSessionId, messageId: lastAssistant.id }
     : null
+  const answerNode = pendingQuestion ? (
+    <AnswerButtons
+      key={answerKey}
+      question={pendingQuestion.question}
+      label={pendingQuestion.label}
+      disabled={isBusy || progressStage !== 'idle'}
+      chosenId={chosenId}
+      onTap={(option: AnswerOption) => {
+        void handleSend(option.text, {
+          slot_type: pendingQuestion.question.slot_type,
+          option_id: option.id,
+        })
+      }}
+    />
+  ) : null
 
   return (
     // Full-viewport shell — map underneath everything
@@ -223,6 +289,7 @@ export function MobileLayout({
           highlightRequest={highlightRequest}
           bottomInset={heights.peek}
           showLegend={geometry.free - heights.peek >= LEGEND_MIN_MAP_HEIGHT}
+          onNearestPlaces={setNearestPlaceIds}
         />
       </div>
 
@@ -238,7 +305,9 @@ export function MobileLayout({
         onStateChange={setSheetState}
         heights={heights}
         bottomOffset={geometry.bottomOffset}
+        sessionId={tapSessionId}
         messages={messages}
+        answers={pendingQuestion ? { messageId: pendingQuestion.messageId, node: answerNode } : null}
         resultSlot={triage.active ? (
           <FacilityCardPanel
             feedback={feedback}
@@ -249,10 +318,11 @@ export function MobileLayout({
         ) : null}
         listSlot={(
           <FacilityList
-            facilities={facilities}
+            facilities={listedFacilities}
+            keepOrder={nearestPlaceIds !== null}
             loading={facilitiesLoading}
-            origin={geo.coords ?? config.downtown_fallback}
-            originIsFallback={geo.coords === null}
+            origin={lookupAnchor ?? geo.coords ?? config.downtown_fallback}
+            originIsFallback={lookupAnchor === null && geo.coords === null}
             onShowOnMap={handleShowOnMap}
             onDirections={getDirections}
           />

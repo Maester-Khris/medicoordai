@@ -4,8 +4,11 @@ import { EmergencyCall } from "../../components/EmergencyCall"
 import { FeedbackControl } from "../../components/triage/FeedbackControl"
 import { useAuth } from "../../auth/useAuth"
 import { useState, useRef, useEffect, useCallback } from "react"
-import type { Message, Session, ConversationsCache, TriageResult, TriageUIState, TravelModeKey } from "@shared/types"
+import type { Message, Session, ConversationsCache, TriageResult, TriageUIState, TravelModeKey, AnswerQuestion, AnswerOption, TappedAnswer, SituationSummary } from "@shared/types"
+import { AnswerButtons } from "../../components/chat/AnswerButtons"
 import { TriageCard } from "../../components/triage/TriageCard"
+import { SituationSummaryBlock } from "../../components/triage/SituationSummary"
+import { postSummaryLinkTapped } from "../../lib/guestEvents"
 import { ToolCallProgress } from "../../components/triage/ToolCallProgress"
 import type { GeolocationPermission } from "../../hooks/useGeolocation"
 import { useConfig } from "../../hooks/useConfig"
@@ -34,7 +37,7 @@ type ProgressStage = "idle" | "typing" | "analyzing" | "locating" | "complete"
 interface ChatPanelProps {
   user: AuthUser | null
   cache: ConversationsCache | null
-  sendMessage: (sessionId: string, content: string, coords?: { lat: number; lng: number } | null) => Promise<SendResult>
+  sendMessage: (sessionId: string, content: string, coords?: { lat: number; lng: number } | null, answer?: TappedAnswer) => Promise<SendResult>
   createSession: (firstMessage: string) => Promise<Session | null>
   loadOlderMessages: (sessionId: string, beforeId: string) => Promise<Message[]>
   geo: GeoProps
@@ -44,6 +47,8 @@ interface ChatPanelProps {
   onModeChange: (mode: TravelModeKey) => void
   onSelectFacility: (facilityId: string) => void
   onNewConversation: () => void
+  onSwitchConversation: () => void
+  onCollapse?: () => void
   busyUntil: number | null
 }
 
@@ -77,6 +82,8 @@ export function ChatPanel({
   onModeChange,
   onSelectFacility,
   onNewConversation,
+  onSwitchConversation,
+  onCollapse,
   busyUntil,
 }: ChatPanelProps) {
   const config = useConfig()
@@ -85,14 +92,26 @@ export function ChatPanel({
   const [usingFallbackLocation, setUsingFallbackLocation] = useState(false)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [localMessages, setLocalMessages] = useState<Message[]>([])
+  // Ephemeral per-turn summaries keyed by assistant message id; intentionally not persisted across reloads.
+  const [summaries, setSummaries] = useState<Record<string, SituationSummary>>({})
   const [content, setContent] = useState("")
   const [pastConversationsOpen, setPastConversationsOpen] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [progressStage, setProgressStage] = useState<ProgressStage>("idle")
+  const [pendingQuestion, setPendingQuestion] = useState<{ question: AnswerQuestion; messageId: string; label: string } | null>(null)
+  const [chosenId, setChosenId] = useState<string | null>(null)
+  const [answerKey, setAnswerKey] = useState(0)
   const starters = config.starter_prompts.length > 0 ? config.starter_prompts : FALLBACK_STARTERS
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const loadMoreRef = useRef(false)
+  // The chat on screen right now, and whether this panel still is: a reply can arrive after either changed.
+  const selectedRef = useRef<string | null>(null)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
@@ -108,24 +127,45 @@ export function ChatPanel({
   }, [localMessages])
 
   const handleNewConversation = () => {
+    selectedRef.current = null
     setActiveSessionId(null)
     setLocalMessages([])
+    setSummaries({})
     setContent("")
     setPastConversationsOpen(false)
+    setPendingQuestion(null)
+    setChosenId(null)
     onNewConversation()
   }
 
   const handleSelectSession = (session: Session) => {
+    // The result card and map route belong to the chat that produced them.
+    if (session.id !== activeSessionId) {
+      onSwitchConversation()
+      setProgressStage("idle")
+    }
+    selectedRef.current = session.id
     setActiveSessionId(session.id)
     setLocalMessages(cache?.messages[session.id] ?? [])
+    setSummaries({})
     setPastConversationsOpen(false)
+    setPendingQuestion(null)
+    setChosenId(null)
   }
 
-  const handleSend = async (starter?: string) => {
+  const handleSend = async (starter?: string, answer?: TappedAnswer) => {
     const text = (starter ?? content).trim()
     if (!text || !user || isBusy) return
-    setContent("")
+    if (answer) {
+      setChosenId(answer.option_id)
+    } else {
+      setPendingQuestion(null)
+      setChosenId(null)
+      setContent("")
+    }
 
+    // Read before any wait, so a switch made during one of them is noticed.
+    const startedIn = selectedRef.current
     let coords = geo.coords
     if (!coords) {
       if (profile?.location_preference === 'always') {
@@ -142,14 +182,22 @@ export function ChatPanel({
     let sid = activeSessionId
     if (!sid) {
       const session = await createSession(text)
+      const stillHere = mountedRef.current && selectedRef.current === startedIn
       if (!session) {
-        setContent(text)
+        if (!stillHere) return
+        if (!answer) setContent(text)
         setLocalMessages(prev => [...prev, failureMessage(activeSessionId ?? "", user.id)])
         return
       }
       sid = session.id
-      setActiveSessionId(sid)
+      // The message is still sent if the visitor moved on; only the screen is left alone.
+      if (stillHere) {
+        selectedRef.current = sid
+        setActiveSessionId(sid)
+      }
     }
+    const chatId = sid
+    const onScreen = () => mountedRef.current && selectedRef.current === chatId
 
     const optimisticUserMsg: Message = {
       id: crypto.randomUUID(),
@@ -159,10 +207,15 @@ export function ChatPanel({
       content: text,
       created_at: new Date().toISOString(),
     }
-    setLocalMessages(prev => [...prev, optimisticUserMsg])
-
-    setProgressStage("typing")
-    const response = await sendMessage(sid, text, coords)
+    if (onScreen()) {
+      setLocalMessages(prev => [...prev, optimisticUserMsg])
+      setProgressStage("typing")
+    }
+    const response = answer
+      ? await sendMessage(sid, text, coords, answer)
+      : await sendMessage(sid, text, coords)
+    // The conversation cache already holds a successful reply, so it shows when this chat is opened again.
+    if (!onScreen()) return
 
     if (response === "busy" || response === "failed") {
       // Keep the text for a retry; show the failure (the busy banner already explains a busy answer).
@@ -170,7 +223,9 @@ export function ChatPanel({
         const kept = prev.filter(m => m.id !== optimisticUserMsg.id)
         return response === "failed" ? [...kept, failureMessage(sid, user.id)] : kept
       })
-      setContent(text)
+      if (!answer) setContent(text)
+      setChosenId(null)
+      setAnswerKey(k => k + 1)
       setProgressStage("idle")
     } else {
       const cleanedAssistant = {
@@ -182,12 +237,24 @@ export function ChatPanel({
         optimisticUserMsg,
         cleanedAssistant,
       ])
+      setChosenId(null)
+      if (response.summary) {
+        const summary = response.summary
+        setSummaries(prev => ({ ...prev, [response.assistant_message.id]: summary }))
+      }
       if (response.triage) {
+        setPendingQuestion(null)
         setProgressStage("analyzing")
         await onTriageResult(response.triage, coords, sid)
+        if (!onScreen()) return
         setProgressStage("complete")
         setTimeout(() => setProgressStage("idle"), 800)
       } else {
+        setPendingQuestion(
+          response.question
+            ? { question: response.question, messageId: cleanedAssistant.id, label: cleanedAssistant.content }
+            : null,
+        )
         setProgressStage("idle")
       }
     }
@@ -254,7 +321,7 @@ export function ChatPanel({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <div
               className="flex items-center gap-1.5 rounded-full"
               style={{
@@ -266,10 +333,34 @@ export function ChatPanel({
               <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: '#48F6C1' }} />
               <span className="text-[10px] font-bold uppercase tracking-wide" style={{ color: '#48F6C1' }}>Online</span>
             </div>
+            {onCollapse && (
+              <button
+                type="button"
+                aria-label="Collapse conversation"
+                title="Collapse conversation to rail"
+                onClick={onCollapse}
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: 7,
+                  border: '1px solid rgba(28, 70, 89, 0.65)',
+                  background: 'rgba(6, 18, 25, 0.55)',
+                  color: '#7AA0B0',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M15 18l-6-6 6-6" />
+                </svg>
+              </button>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-3 mt-1">
-          <div className="flex-none"><EmergencyCall variant="link" align="start" panel="overlay" /></div>
+          <div className="flex-none"><EmergencyCall variant="link" align="start" panel="overlay" sessionId={activeSessionId} /></div>
             <button
               onClick={handleNewConversation}
               disabled={!user}
@@ -378,6 +469,23 @@ export function ChatPanel({
                       {msg.content}
                     </div>
                   </div>
+                  {pendingQuestion?.messageId === msg.id && (
+                    <div className="mt-1 max-w-[80%]">
+                      <AnswerButtons
+                        key={answerKey}
+                        question={pendingQuestion.question}
+                        label={pendingQuestion.label}
+                        disabled={isBusy || progressStage !== "idle"}
+                        chosenId={chosenId}
+                        onTap={(option: AnswerOption) => {
+                          void handleSend(option.text, {
+                            slot_type: pendingQuestion.question.slot_type,
+                            option_id: option.id,
+                          })
+                        }}
+                      />
+                    </div>
+                  )}
                   {isLastAssistant && showTriageCard && (
                     <div className="mt-1 max-w-[80%]">
                       <TriageCard
@@ -385,6 +493,12 @@ export function ChatPanel({
                         onModeChange={onModeChange}
                         onSelectFacility={onSelectFacility}
                       />
+                      {summaries[msg.id] && (
+                        <SituationSummaryBlock
+                          summary={summaries[msg.id]}
+                          onLinkTap={id => { if (activeSessionId) void postSummaryLinkTapped(activeSessionId, id) }}
+                        />
+                      )}
                       {isGuest && activeSessionId && triage.recommendedFacility && (
                         <FeedbackControl sessionId={activeSessionId} messageId={msg.id} />
                       )}
