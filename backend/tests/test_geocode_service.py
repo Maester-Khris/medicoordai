@@ -220,6 +220,15 @@ def test_geoapify_timeout_or_5xx_raises_unavailable_and_caches_nothing(fake_redi
     assert not [k for k in fake_redis.store if k.startswith("geocode:cache:")]
 
 
+def test_one_timeout_is_retried_once_and_costs_two_credits(fake_redis: FakeRedis) -> None:
+    api = Geoapify(error=httpx.ReadTimeout("slow"))
+    with pytest.raises(geocode_service.GeocodeFailure) as exc:
+        run("100 Queen St W", api)
+    assert exc.value.code == "unavailable"
+    assert len(api.requests) == 2
+    assert [v for k, v in fake_redis.store.items() if k.startswith("geocode:credits:")] == ["2"]
+
+
 def test_missing_api_key_raises_unavailable_without_http_call(
     fake_redis: FakeRedis, monkeypatch: pytest.MonkeyPatch
 ) -> None:

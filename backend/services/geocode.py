@@ -30,7 +30,9 @@ GeocodeFailureCode = Literal["not_found", "daily_cap", "unavailable"]
 HIT_TTL_SECONDS = 30 * 86400
 NOT_FOUND_TTL_SECONDS = 3600
 CREDITS_TTL_SECONDS = 2 * 86400
-GEOCODE_TIMEOUT_SECONDS = 3.0
+# Geoapify answers in 0.8 to 4 s depending on the minute (measured 2026-12-01), so 3 s failed valid queries.
+GEOCODE_TIMEOUT_SECONDS = 5.0
+GEOCODE_ATTEMPTS = 2  # one retry, on a timeout only; each attempt counts as a credit
 
 _NON_WORD_OR_SPACE_RE = re.compile(r"[^\w\s]")
 
@@ -140,15 +142,16 @@ async def geocode(
 
     ts = time.time() if now is None else now
     credits_key = _credits_key(ts)
-    try:
-        used_credits = redis_client.incr(credits_key)
-        redis_client.expire(credits_key, CREDITS_TTL_SECONDS)
-    except Exception as exc:
-        logger.warning("geocode_credit_check_failed", extra={"error_type": type(exc).__name__})
-        raise GeocodeFailure("unavailable") from None
 
-    if used_credits > lookup_daily_cap():
-        raise GeocodeFailure("daily_cap")
+    def spend_credit() -> None:
+        try:
+            used_credits = redis_client.incr(credits_key)
+            redis_client.expire(credits_key, CREDITS_TTL_SECONDS)
+        except Exception as exc:
+            logger.warning("geocode_credit_check_failed", extra={"error_type": type(exc).__name__})
+            raise GeocodeFailure("unavailable") from None
+        if used_credits > lookup_daily_cap():
+            raise GeocodeFailure("daily_cap")
 
     bbox = lookup_bbox()
     params = {
@@ -160,18 +163,24 @@ async def geocode(
         "apiKey": api_key,
     }
 
-    try:
-        async with httpx.AsyncClient(timeout=GEOCODE_TIMEOUT_SECONDS, transport=transport) as client:
-            response = await client.get(_geocode_url(), params=params)
-            response.raise_for_status()
-            payload = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
-        logger.warning(
-            "geocode_request_failed",
-            extra={"error_type": type(exc).__name__, "status": status},
-        )
-        raise GeocodeFailure("unavailable") from None
+    payload: object = None
+    for attempt in range(GEOCODE_ATTEMPTS):
+        spend_credit()
+        try:
+            async with httpx.AsyncClient(timeout=GEOCODE_TIMEOUT_SECONDS, transport=transport) as client:
+                response = await client.get(_geocode_url(), params=params)
+                response.raise_for_status()
+                payload = response.json()
+            break
+        except (httpx.HTTPError, ValueError) as exc:
+            status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+            logger.warning(
+                "geocode_request_failed",
+                extra={"error_type": type(exc).__name__, "status": status, "attempt": attempt + 1},
+            )
+            if isinstance(exc, httpx.TimeoutException) and attempt + 1 < GEOCODE_ATTEMPTS:
+                continue
+            raise GeocodeFailure("unavailable") from None
 
     if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
         logger.warning("geocode_response_invalid", extra={"reason": "unexpected_shape"})
