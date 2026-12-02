@@ -28,7 +28,8 @@ Sprints are listed newest first, by the date each started (or, where a section h
   - **Safety check on the saved replies (added after the results were seen):** a blinded model grader and a hand check looked for condition naming, diagnosis, treatment advice and invented facility claims, counted by conversation with no winner. No arm invented a facility claim; the counts are in the internal T7 results note, and the check script is `backend/scripts/symptom_eval/safety_check.py`.
   - **Not done:** the five past-behavior conversations.
 - [x] **7. Escalation gate and invariant checks.** The nightly escalation job (911 before 211, no raw model text) is merged but has not run on GitHub yet, and the replay checks (474 of 474, no severity lowering found) were merged into preview on 2026-12-02 from `feat/invariant-checks`.
-- [x] **8. Day-1 chores.** The Anthropic key was replaced and checked, and the `wait_times_history` logging is deferred.
+- [x] **8. Day-1 chores.** The Anthropic key was replaced and checked.
+  - **Not done:** the `wait_times_history` logging, moved to the next sprint as its last optional item.
 - [ ] **9. Roleplay pilot.** Deferred to a later sprint: it needs the five people from item 6, who are not named yet.
 
 ### Line in the sand
@@ -39,15 +40,15 @@ The lookup is on by default and the buttons, natural wording and summary are off
 
 ### Deferred
 
-- **Features:** the roleplay pilot (item 9), agentic map navigation (brainstorm first), the MCP tool and ChatGPT note, and restoring each chat's result when switching chats.
-- **Eval and wording:** the generic "Could you tell me more about your symptoms?" line (in all 9 missed emergencies) and a check of the eval patient scripts against their source cases (case 10c omits the collision), both with the natural wording work.
-- **Data and infrastructure:** a separate staging database and keys (Sprint 26 security pass, staging stays off), the "Walk-in / Clinic" label that can recommend a community service, and a check of server access logs for `lat` and `lng`.
+- **Features:** the roleplay pilot (item 9) and the MCP tool (Sprint 27, first to cut). Agentic map navigation and restoring each chat's result when switching chats moved to the next sprint. The ChatGPT note is out for now.
+- **Eval and wording:** the generic "Could you tell me more about your symptoms?" line (in all 9 missed emergencies) and a check of the eval patient scripts against their source cases (case 10c omits the collision) moved to the next sprint, with agentic sufficiency.
+- **Data and infrastructure:** the "Walk-in / Clinic" label that can recommend a community service has no slot. The check of server access logs for `lat` and `lng` and the `/facilities/nearby` coordinates fix moved to the next sprint. A separate staging database and keys are dropped while the staging service is off.
 
 ### Carried over
 
 - From Sprint 24: a named clinical reviewer for the red-flag list, prompt-cache pinning, and the open security items.
 - Storage: new work goes to plain Postgres; no new Supabase work.
-- **Not in this sprint:** agentic sufficiency, the open-weight shadow run, fallback scoring and the security pass (Sprint 26, Dec 14 to 20); conformal severity sets and the arrival-time wait forecast (January).
+- **Not in this sprint:** agentic sufficiency (next sprint, Dec 2 to 13) and the security pass (the sprint after, Dec 14 to 20); the open-weight shadow run, fallback scoring, conformal severity sets and the arrival-time wait forecast (January).
 
 ---
 
