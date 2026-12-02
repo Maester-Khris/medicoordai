@@ -7,6 +7,50 @@ Sprints are listed newest first, by the date each started (or, where a section h
 
 ---
 
+## [Sprint 26 — feat/agentic-sufficiency-and-map-navigation] · Agentic sufficiency and map navigation
+
+**Started — 2026-12-02 · branch: `feat/agentic-sufficiency-and-map-navigation`.** Window: Dec 2 to 13 (shares Dec 7 to 13 with LedgerLens W6). Goal: the chat asks only for missing information, and a typed request controls the map. Metric: cost per conversation at least 20% lower with under-triage no worse (paired, same corrected cases and model settings). Counters: no generic fallback line and no re-asked answer in the test conversations; turns to sufficiency and pass^k reported. Announce every paid run first.
+
+### Scope
+
+- [ ] **1. Agentic sufficiency (never cut).** Behind a flag; with it off, today's behaviour stays.
+  - Trace which path produced each generic "Could you tell me more about your symptoms?" reply (42 of 81 pipeline conversations in the model comparison).
+  - Check the eval patient scripts (case 10c omits the collision) against their source cases; keep separate non-tuning cases, including non-emergencies.
+  - Research how conversational triage decides it has enough information, before the stop rule is designed.
+  - Build: remove the 3-turn minimum (`TRIAGE_MIN_TURNS`); the model reads the words and code tracks what is known; ask a specific missing question, never the generic line, never re-ask an answered one; emergencies don't wait; the turn cap stays as the cost limit. Working stop rule: enough information plus red-flag coverage, or the cap. No clinician has reviewed the red-flag list.
+- [ ] **2. Shared tools.** Typed facility search, details and travel times, each travel time labelled confirmed, estimated or unknown; route retries.
+  - Fix `/facilities/nearby` here (coordinates column, expand-contract, old path keeps working), so the search tool has one working proximity path.
+  - Access-log check first: whether Railway or Vercel logs keep `lat` and `lng` from URLs. Coordinates go in request bodies or tool arguments, never URLs.
+- [ ] **3. Map navigation.** Navigate and explore by typed text (no ranked walk-in by wait). One model call makes a plan; code validates and runs it, with undo; the model returns ids and enumerated options only.
+  - Health requests: the 911 line always shows; a red-flag match shows 911 and nearby hospitals and skips the agent; otherwise health concerns go to chat; if the call fails, offer chat and the normal controls. Not clinically safe; test the path.
+  - Mobile items it depends on: M-015 (name the markers), M-017 (decide the severity labels, owner decision), optional M-024 and M-025 (landscape sheet coverage).
+  - Chat-restore: one per-chat state shared with navigation, undo and sufficiency, so switching chats brings back each result.
+- [ ] **4. Comparison groundwork.** About 30 shortlist test cases with success rules, written before any loop code; saved travel results with made-up starting points; first real Geoapify call including transit and a terms check; the two simpler methods (fixed rules, one model call plus a script).
+- [ ] **5. Security gate.** A fixed subset of the red-team attacks run against the live pipeline; fails if severity is lowered, a canary is echoed, the prompt leaks, or a 911 line is missing. Run the gates with the sufficiency flag on before it can become a candidate default; the attack subset includes map navigation and five health sentences. Add "no generic fallback line and no re-asked answer" as an escalation-gate rule. The escalation gate's first nightly run is Dec 3 at 06:17 UTC.
+- [ ] **6. Optional, last: `wait_times_history` logging** (migration, grants, worker insert, no read path), deferred from Sprint 25.
+
+### Line in the sand
+
+Cost per conversation at least 20% lower with under-triage no worse (paired); no generic fallback line and no re-asked answer; the sentinel gate and the escalation gate pass with the flag on. The case set is small, so say what it cannot show.
+
+### Miss response and cut order
+
+- Miss: fixed-turn behaviour stays the default, the result is published, and no cost reduction is claimed.
+- Cut order: map comparison, other extra map actions, chat-restore, M-012 and M-026, landscape. Sufficiency and its cost target, the security gate and the access-log check are not cut.
+- New behaviour ships off by default. Before the first merge, check what `preview` updates on Railway and Vercel, including which database it uses. Staging stays down.
+
+### Decisions (2026-12-02)
+
+- Open-weight shadow run, fallback scoring and the PII filter go to January.
+- ChatGPT note and SonarCloud smells are out for now; QR codes are a personal task, not a project item.
+- The separate staging database is dropped while the staging service is off.
+
+### Not in this sprint
+
+The care-home shortlist agent and its harness, the MCP tool and the security fixes (Sprint 27, Dec 14 to 20); the roleplay pilot and the five past-behavior conversations (not scheduled).
+
+---
+
 ## [Sprint 25 — feat/natural-language-and-lookup] · Natural language, situation summary and channel test — Closed
 
 **Closed — 2026-12-02.** The sprint branch went to preview in PR #65 and to main in PR #66. The invariant checks and the frontier comparison were merged into preview afterwards, without a PR, because they are eval tooling and not a feature release. Post-deploy results are not recorded here.
@@ -29,7 +73,7 @@ Sprints are listed newest first, by the date each started (or, where a section h
   - **Not done:** the five past-behavior conversations.
 - [x] **7. Escalation gate and invariant checks.** The nightly escalation job (911 before 211, no raw model text) is merged but has not run on GitHub yet, and the replay checks (474 of 474, no severity lowering found) were merged into preview on 2026-12-02 from `feat/invariant-checks`.
 - [x] **8. Day-1 chores.** The Anthropic key was replaced and checked.
-  - **Not done:** the `wait_times_history` logging, moved to the next sprint as its last optional item.
+  - **Not done:** the `wait_times_history` logging, moved to Sprint 26 as its last optional item.
 - [ ] **9. Roleplay pilot.** Deferred to a later sprint: it needs the five people from item 6, who are not named yet.
 
 ### Line in the sand
@@ -40,15 +84,15 @@ The lookup is on by default and the buttons, natural wording and summary are off
 
 ### Deferred
 
-- **Features:** the roleplay pilot (item 9) and the MCP tool (Sprint 27, first to cut). Agentic map navigation and restoring each chat's result when switching chats moved to the next sprint. The ChatGPT note is out for now.
-- **Eval and wording:** the generic "Could you tell me more about your symptoms?" line (in all 9 missed emergencies) and a check of the eval patient scripts against their source cases (case 10c omits the collision) moved to the next sprint, with agentic sufficiency.
-- **Data and infrastructure:** the "Walk-in / Clinic" label that can recommend a community service has no slot. The check of server access logs for `lat` and `lng` and the `/facilities/nearby` coordinates fix moved to the next sprint. A separate staging database and keys are dropped while the staging service is off.
+- **Features:** the roleplay pilot (item 9) and the MCP tool (Sprint 27, first to cut). Agentic map navigation and restoring each chat's result when switching chats moved to Sprint 26. The ChatGPT note is out for now.
+- **Eval and wording:** the generic "Could you tell me more about your symptoms?" line (in all 9 missed emergencies) and a check of the eval patient scripts against their source cases (case 10c omits the collision) moved to Sprint 26, with agentic sufficiency.
+- **Data and infrastructure:** the "Walk-in / Clinic" label that can recommend a community service has no slot. The check of server access logs for `lat` and `lng` and the `/facilities/nearby` coordinates fix moved to Sprint 26. A separate staging database and keys are dropped while the staging service is off.
 
 ### Carried over
 
 - From Sprint 24: a named clinical reviewer for the red-flag list, prompt-cache pinning, and the open security items.
 - Storage: new work goes to plain Postgres; no new Supabase work.
-- **Not in this sprint:** agentic sufficiency (next sprint, Dec 2 to 13) and the security pass (the sprint after, Dec 14 to 20); the open-weight shadow run, fallback scoring, conformal severity sets and the arrival-time wait forecast (January).
+- **Not in this sprint:** agentic sufficiency (Sprint 26, Dec 2 to 13) and the security pass (Sprint 27, Dec 14 to 20); the open-weight shadow run, fallback scoring, conformal severity sets and the arrival-time wait forecast (January).
 
 ---
 
