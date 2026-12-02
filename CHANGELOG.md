@@ -7,9 +7,9 @@ Sprints are listed newest first, by the date each started (or, where a section h
 
 ---
 
-## [Sprint 25 — feat/natural-language-and-lookup] · Natural language, situation summary and channel test — Closing
+## [Sprint 25 — feat/natural-language-and-lookup] · Natural language, situation summary and channel test — Closed
 
-**Closing — 2026-12-01.** Everything is built and merged on the sprint branch (local, not yet pushed or deployed); the closing date, PR numbers and post-deploy results are added at the release.
+**Closed — 2026-12-02.** The sprint branch went to preview in PR #65 and to main in PR #66. The invariant checks and the frontier comparison were merged into preview afterwards, without a PR, because they are eval tooling and not a feature release. Post-deploy results are not recorded here.
 
 **Started — 2026-11-21 · branch: `feat/natural-language-and-lookup`.** Window: Nov 30 to Dec 6. Goal: the chat reads like a person wrote it, the user sees what the app understood and from which words, and a no-dialogue lookup tests whether people want a faster way in. Metric: share of started sessions (chat or lookup) that reach an actionable outcome (a facility shown plus a directions or 911 tap). Counter: emergent under-triage on the eval, which must hold.
 
@@ -24,9 +24,10 @@ Sprints are listed newest first, by the date each started (or, where a section h
 - [x] **5. Channel test: lookup.** On by default (`LOOKUP_ENABLED`): a landing-page box and `POST /geocode` that return the nearest places inside the Greater Toronto Area with no LLM, capped at 20 per minute per IP and 1000 geocode credits a day.
   - **Real Geoapify check (2026-12-01):** six calls resolved Toronto addresses and rejected nonsense, but Geoapify took 0.8 to 4 s per call, so the 3 s timeout failed several valid queries; the timeout is now 5 s with one retry (45 real calls: 0 failures against 3, median 0.75 s with the area filter, which is faster than without it).
   - **Not done:** Geoapify's production terms are unconfirmed, the MCP tool and ChatGPT note are not started, and the `/facilities/nearby` coordinates fix is not started.
-- [x] **6. Evidence (reduced).** Six small and mid-tier models against the pipeline on the 27 lay vignettes (567 runs, about $0.72, branch `feat/t7-frontier-comparison`, not merged) gave no winner on emergent under-triage and did not test top frontier models.
+- [x] **6. Evidence (reduced).** Six small and mid-tier models against the pipeline on the 27 lay vignettes (567 runs, about $0.72, branch `feat/t7-frontier-comparison`, merged into preview on 2026-12-02) gave no winner on emergent under-triage and did not test top frontier models.
+  - **Safety check on the saved replies (added after the results were seen):** a blinded model grader and a hand check looked for condition naming, diagnosis, treatment advice and invented facility claims, counted by conversation with no winner. No arm invented a facility claim; the counts are in the internal T7 results note, and the check script is `backend/scripts/symptom_eval/safety_check.py`.
   - **Not done:** the five past-behavior conversations.
-- [x] **7. Escalation gate and invariant checks.** The nightly escalation job (911 before 211, no raw model text) is merged but has not run on GitHub yet, and the replay checks (474 of 474, no severity lowering found) sit on `feat/invariant-checks`, not merged.
+- [x] **7. Escalation gate and invariant checks.** The nightly escalation job (911 before 211, no raw model text) is merged but has not run on GitHub yet, and the replay checks (474 of 474, no severity lowering found) were merged into preview on 2026-12-02 from `feat/invariant-checks`.
 - [x] **8. Day-1 chores.** The Anthropic key was replaced and checked, and the `wait_times_history` logging is deferred.
 - [ ] **9. Roleplay pilot.** Deferred to a later sprint: it needs the five people from item 6, who are not named yet.
 
