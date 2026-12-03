@@ -1,0 +1,284 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import { postMapPlan } from "../lib/mapNav"
+import { validateMapPlan } from "../lib/mapNavValidator"
+import { runMapPlan, renderMapAnswer, type MapPlanOrigins } from "../lib/mapNavRun"
+import type { LatLng } from "../lib/distance"
+import type { Facility, MapNavMode, MapNavPlan, MapNavStep, MapViewState, MapAlternative, FacilityCandidate } from "@shared/types"
+
+export type MapNavStatus =
+  | "idle" | "pending" | "applied" | "no_match" | "rejected" | "red_flag" | "empty" | "unavailable"
+
+export interface UseMapNavArgs {
+  facilities: readonly Facility[]
+  view: MapViewState
+  setView: (v: MapViewState) => void
+  origins: MapPlanOrigins
+  sessionId: string
+  mode: MapNavMode
+}
+
+export interface UseMapNavResult {
+  submit(query: string, anchor: LatLng | null): void
+  status: MapNavStatus
+  answer: string | null
+  alternatives: MapAlternative[]
+  hospitals: FacilityCandidate[]
+  undo(): void
+  canUndo: boolean
+  appliedChips: string[]
+  removeChip(index: number): void
+  runAlternative(alt: MapAlternative): void
+}
+
+function chipLabel(step: MapNavStep): string {
+  switch (step.action) {
+    case "set_category": {
+      switch (step.category) {
+        case "hospital": return "Hospitals"
+        case "ambulatory": return "Ambulatory"
+        case "residential": return "Residential"
+        case "all": return "All facilities"
+      }
+    }
+    case "set_hours": {
+      const base = step.filter === "open_now" ? "Open now" : step.filter === "open_24h" ? "Open 24h" : "Open weekends"
+      return step.enabled ? base : `${base} off`
+    }
+    case "set_proximity": {
+      return step.radius_km !== null ? `Within ${step.radius_km} km` : "Any distance"
+    }
+    case "clear_filters": return "Cleared filters"
+    case "focus_facility": return "Focused facility"
+    case "emphasize": return "Highlighted"
+    case "center_view": return "Centered view"
+    case "search_facilities": {
+      return `Nearest, within ${step.radius_km} km`
+    }
+  }
+}
+
+const UNAVAILABLE_NOTICE = "Couldn't update the map from that."
+const REJECTED_NOTICE = "Could not update the map from that request."
+
+export function useMapNav(args: UseMapNavArgs): UseMapNavResult {
+  const { facilities, view, setView, origins, sessionId, mode } = args
+
+  const [status, setStatus] = useState<MapNavStatus>("idle")
+  const [answer, setAnswer] = useState<string | null>(null)
+  const [alternatives, setAlternatives] = useState<MapAlternative[]>([])
+  const [hospitals, setHospitals] = useState<FacilityCandidate[]>([])
+  const [appliedChips, setAppliedChips] = useState<string[]>([])
+
+  const viewRef = useRef(view)
+  viewRef.current = view
+
+  const snapshotRef = useRef<MapViewState | null>(null)
+  const planRef = useRef<MapNavPlan | null>(null)
+  const appliedViewRef = useRef<MapViewState | null>(null)
+  const requestIdRef = useRef(0)
+  const controllerRef = useRef<AbortController | null>(null)
+
+  // The @location anchor arrives with submit, not with the page's origins: it is the plan's anchor until the next request.
+  const anchorRef = useRef<LatLng | null>(null)
+  const originsRef = useRef(origins)
+  originsRef.current = origins
+  const effectiveOrigins = useCallback((): MapPlanOrigins => (
+    { ...originsRef.current, anchor: anchorRef.current ?? originsRef.current.anchor }
+  ), [])
+  const originsFlags = useCallback((): { hasUserCoords: boolean; hasAnchor: boolean } => {
+    const o = effectiveOrigins()
+    return { hasUserCoords: o.user !== null, hasAnchor: o.anchor !== null }
+  }, [effectiveOrigins])
+
+  const applyPlan = useCallback((plan: MapNavPlan) => {
+    const { next, result } = runMapPlan(viewRef.current, plan, facilities, effectiveOrigins())
+    const answerText = renderMapAnswer(result, plan)
+    setAnswer(answerText)
+
+    if (result.end === "no_match") {
+      setStatus("no_match")
+      setAlternatives(result.alternatives)
+      return
+    }
+
+    if (result.end === "rejected") {
+      setStatus("rejected")
+      return
+    }
+
+    snapshotRef.current = viewRef.current
+    planRef.current = plan
+    appliedViewRef.current = next
+    setView(next)
+    const chips = plan.steps.map(chipLabel)
+    setAppliedChips(chips)
+    setStatus("applied")
+    setAlternatives([])
+  }, [facilities, effectiveOrigins, setView])
+
+  const submit = useCallback((query: string, anchor: LatLng | null) => {
+    if (mode === "off") {
+      return
+    }
+
+    const requestId = ++requestIdRef.current
+    anchorRef.current = anchor
+
+    if (controllerRef.current) {
+      controllerRef.current.abort()
+    }
+    const controller = new AbortController()
+    controllerRef.current = controller
+
+    setStatus("pending")
+    setAnswer(null)
+    setAlternatives([])
+    setHospitals([])
+
+    postMapPlan({ query, anchor }, controller.signal)
+      .then((response) => {
+        if (requestId !== requestIdRef.current) {
+          return
+        }
+
+        if (response.outcome === "unavailable" || response.outcome === "empty" || (response.outcome === "plan" && response.plan === null)) {
+          const outcomeStatus = response.outcome === "empty" ? "empty" : "unavailable"
+          setStatus(outcomeStatus)
+          setAnswer(UNAVAILABLE_NOTICE)
+          return
+        }
+
+        if (response.outcome === "red_flag") {
+          setStatus("red_flag")
+          setHospitals(response.nearby_hospitals)
+          return
+        }
+
+        if (response.outcome === "plan" && response.plan) {
+          if (mode === "shadow") {
+            setStatus("idle")
+            return
+          }
+
+          const validation = validateMapPlan(response.plan, facilities, originsFlags())
+          if (!validation.ok) {
+            setStatus("rejected")
+            setAnswer(REJECTED_NOTICE)
+            return
+          }
+
+          applyPlan(validation.plan)
+        }
+      })
+      .catch((error) => {
+        if (requestId !== requestIdRef.current) {
+          return
+        }
+
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return
+        }
+
+        setStatus("unavailable")
+        setAnswer(UNAVAILABLE_NOTICE)
+      })
+  }, [mode, facilities, originsFlags, applyPlan])
+
+  const undo = useCallback(() => {
+    if (snapshotRef.current) {
+      const snapshot = snapshotRef.current
+      snapshotRef.current = null
+      planRef.current = null
+      setAppliedChips([])
+      appliedViewRef.current = snapshot
+      setView(snapshot)
+      setStatus("idle")
+    }
+  }, [setView])
+
+  const removeChip = useCallback((index: number) => {
+    if (!snapshotRef.current || !planRef.current) {
+      return
+    }
+
+    const reducedSteps = planRef.current.steps.filter((_, i) => i !== index)
+    if (reducedSteps.length === 0) {
+      undo()
+      return
+    }
+
+    const reducedPlan: MapNavPlan = { steps: reducedSteps }
+    const { next, result } = runMapPlan(snapshotRef.current, reducedPlan, facilities, effectiveOrigins())
+    const answerText = renderMapAnswer(result, reducedPlan)
+    setAnswer(answerText)
+
+    if (result.end === "applied") {
+      planRef.current = reducedPlan
+      appliedViewRef.current = next
+      setView(next)
+      const chips = reducedSteps.map(chipLabel)
+      setAppliedChips(chips)
+      setStatus("applied")
+      setAlternatives([])
+    } else if (result.end === "no_match") {
+      setStatus("no_match")
+      setAlternatives(result.alternatives)
+    } else {
+      setStatus("rejected")
+    }
+  }, [facilities, effectiveOrigins, setView, undo])
+
+  const runAlternative = useCallback((alt: MapAlternative) => {
+    const validation = validateMapPlan(alt.plan, facilities, originsFlags())
+    if (!validation.ok) {
+      setStatus("rejected")
+      setAnswer(REJECTED_NOTICE)
+      return
+    }
+    applyPlan(validation.plan)
+  }, [facilities, originsFlags, applyPlan])
+
+  useEffect(() => {
+    if (snapshotRef.current && appliedViewRef.current) {
+      if (JSON.stringify(view) !== JSON.stringify(appliedViewRef.current)) {
+        snapshotRef.current = null
+        planRef.current = null
+        setAppliedChips([])
+      }
+    }
+  }, [view])
+
+  useEffect(() => {
+    return () => {
+      if (controllerRef.current) {
+        controllerRef.current.abort()
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    controllerRef.current?.abort()
+    requestIdRef.current++
+    anchorRef.current = null
+    setStatus("idle")
+    setAnswer(null)
+    setAlternatives([])
+    setHospitals([])
+    snapshotRef.current = null
+    planRef.current = null
+    setAppliedChips([])
+  }, [sessionId])
+
+  return {
+    submit,
+    status,
+    answer,
+    alternatives,
+    hospitals,
+    undo,
+    canUndo: appliedChips.length > 0, // chips and snapshot are set and cleared together
+    appliedChips,
+    removeChip,
+    runAlternative,
+  }
+}
