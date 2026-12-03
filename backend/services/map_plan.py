@@ -50,7 +50,7 @@ MAP_PLAN_SYSTEM_PROMPT: str = (
     "   - `{\"action\": \"search_facilities\", \"category\": \"all\" | \"hospital\" | \"ambulatory\" | \"residential\", "
     "\"open_now\": true | false, \"origin\": \"user\" | \"anchor\", \"radius_km\": <int 1..50>, "
     "\"sort\": \"distance\", \"limit\": <int 1..10>}`\n"
-    "5. Only reference facility IDs present in `candidates` (it is empty unless the query names a facility). Never invent IDs or add extra fields.\n"
+    "5. Only reference facility IDs present in `candidates` (it is empty unless the query names a facility). When the query names a candidate, use `focus_facility` with that ID instead of a search. Never invent IDs or add extra fields.\n"
     "6. Use `\"user\"` only when `has_user_coords` is true; use `\"anchor\"` only when `has_anchor` is true.\n"
     "7. Include at most one `search_facilities` step, placed before any `\"first_result\"` or `\"all_results\"` reference.\n"
     "8. Place `clear_filters` before any `set_category`, `set_hours`, or `set_proximity` step; never duplicate single-valued "
