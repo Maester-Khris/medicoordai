@@ -6,6 +6,7 @@ import json
 import logging
 import math
 from typing import Any, TypedDict
+import unicodedata
 
 from pydantic import ValidationError
 
@@ -68,6 +69,43 @@ _SINGLE_VALUED_ACTIONS: frozenset[str] = frozenset(
     }
 )
 _VALID_CATEGORIES: frozenset[str] = frozenset({"hospital", "ambulatory", "residential"})
+MAX_CANDIDATES: int = 8
+GENERIC_WORDS: frozenset[str] = frozenset(
+    {
+        "hospital",
+        "hospitals",
+        "clinic",
+        "clinics",
+        "health",
+        "centre",
+        "center",
+        "centres",
+        "centers",
+        "care",
+        "home",
+        "homes",
+        "community",
+        "services",
+        "service",
+        "medical",
+        "the",
+        "of",
+        "and",
+        "near",
+        "nearest",
+        "open",
+        "within",
+        "show",
+        "find",
+        "focus",
+        "km",
+        "for",
+        "in",
+        "at",
+        "to",
+        "a",
+    }
+)
 
 
 class IndexEntry(TypedDict):
@@ -83,39 +121,79 @@ def _enum_str(value: Any) -> str:
     return str(value) if value is not None else ""
 
 
+def _index_entry(item: Facility | Mapping[str, Any]) -> IndexEntry | None:
+    if isinstance(item, Facility):
+        raw_id: Any = item.id
+        name = item.name
+        raw_category: Any = item.category
+        address = item.address
+    elif isinstance(item, Mapping):
+        raw_id = item.get("id")
+        name = str(item.get("name") or "")
+        raw_category = item.get("category")
+        address = str(item.get("address") or "")
+    else:
+        return None
+
+    if raw_id is None:
+        return None
+    fid = str(raw_id)
+    if not fid:
+        return None
+
+    return IndexEntry(
+        id=fid,
+        name=name,
+        category=_enum_str(raw_category),
+        address=address,
+    )
+
+
 def build_facility_index(
     facilities: Sequence[Facility | Mapping[str, Any]],
 ) -> list[IndexEntry]:
     index: list[IndexEntry] = []
     for item in facilities:
-        if isinstance(item, Facility):
-            raw_id: Any = item.id
-            name = item.name
-            raw_category: Any = item.category
-            address = item.address
-        elif isinstance(item, Mapping):
-            raw_id = item.get("id")
-            name = str(item.get("name") or "")
-            raw_category = item.get("category")
-            address = str(item.get("address") or "")
-        else:
-            continue
-
-        if raw_id is None:
-            continue
-        fid = str(raw_id)
-        if not fid:
-            continue
-
-        index.append(
-            IndexEntry(
-                id=fid,
-                name=name,
-                category=_enum_str(raw_category),
-                address=address,
-            )
-        )
+        entry = _index_entry(item)
+        if entry is not None:
+            index.append(entry)
     return index
+
+
+def _words(text: str) -> list[str]:
+    decomposed = unicodedata.normalize("NFKD", text)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch)).lower()
+    cleaned = "".join(ch if ch.isalnum() else " " for ch in stripped)
+    return cleaned.split()
+
+
+def select_candidates(
+    query: str,
+    facilities: Sequence[Facility | Mapping[str, Any]],
+    limit: int = MAX_CANDIDATES,
+) -> list[IndexEntry]:
+    """Select facilities matching distinctive query words, ignoring generic words so broad queries like "hospitals within 3 km" match nothing."""
+    if limit < 1:
+        return []
+
+    query_words = set(_words(query))
+    if not query_words:
+        return []
+
+    scored: list[tuple[int, str, str, IndexEntry]] = []
+    for item in facilities:
+        entry = _index_entry(item)
+        if entry is None:
+            continue
+        distinctive = set(_words(entry["name"])) - GENERIC_WORDS
+        if not distinctive:
+            continue
+        matched = distinctive & query_words
+        if matched and len(matched) * 2 >= len(distinctive):
+            scored.append((-len(matched), entry["name"], entry["id"], entry))
+
+    scored.sort(key=lambda row: (row[0], row[1], row[2]))
+    return [row[3] for row in scored[:limit]]
 
 
 def parse_plan(
