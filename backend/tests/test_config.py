@@ -170,3 +170,14 @@ def test_triage_sufficiency_mode_defaults_off_and_rejects_typos(monkeypatch: pyt
         assert config.triage_sufficiency_mode() == value
     monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enfroce")
     assert config.triage_sufficiency_mode() == "off"
+
+
+def test_map_nav_mode_defaults_off_and_accepts_guard_modes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MAP_NAV_MODE", raising=False)
+    assert config.map_nav_mode() == "off"
+    monkeypatch.setenv("MAP_NAV_MODE", "shadow")
+    assert config.map_nav_mode() == "shadow"
+    monkeypatch.setenv("MAP_NAV_MODE", "enforce")
+    assert config.map_nav_mode() == "enforce"
+    monkeypatch.setenv("MAP_NAV_MODE", "bogus")
+    assert config.map_nav_mode() == "off"

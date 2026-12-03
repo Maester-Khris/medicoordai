@@ -125,6 +125,10 @@ def groundedness_guard_mode() -> str:
     return guard_mode("GROUNDEDNESS_GUARD_MODE", "enforce")
 
 
+def map_nav_mode() -> str:
+    return guard_mode("MAP_NAV_MODE", "off")
+
+
 def followup_style() -> Literal["legacy", "natural"]:
     """Follow-up wording style. Anything but `natural` is `legacy`, with one warning for a bad value."""
     raw = os.environ.get("FOLLOWUP_STYLE", "").strip().lower()

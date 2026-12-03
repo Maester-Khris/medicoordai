@@ -112,3 +112,22 @@ ASK_SLOT = ToolDefinition(
 )
 
 # ASK_SLOT is offered to the model only when SLOT_BUTTONS_ENABLED; ALL_TOOLS stays as it was.
+
+EMIT_MAP_PLAN = ToolDefinition(
+    name="emit_map_plan",
+    description=(
+        "Emit a map navigation plan of up to 5 steps using only closed actions "
+        "(set_category, set_hours, set_proximity, clear_filters, focus_facility, emphasize, "
+        "center_view, search_facilities), facility IDs from the provided index, typed integers "
+        "within bounds, and closed enums. Emit steps: [] for any health, medical, or symptom "
+        "query. Never write answer text, and never rank by wait time."
+    ),
+    parameters={
+        "steps": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {"type": "object"},
+        },
+    },
+    required=["steps"],
+)

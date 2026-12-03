@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Annotated, Literal, Union
 import unicodedata
 from enum import Enum
 from uuid import UUID
@@ -293,3 +293,167 @@ class MemoryProfileResponse(BaseModel):
     traced_bytes: int
     rss_bytes:    int
     top:          list[MemoryProfileSite]
+
+
+# ── Map Navigation ────────────────────────────────────────────────────────────
+
+MapNavMode = Literal["off", "shadow", "enforce"]
+ChatRestoreMode = Literal["off", "enforce"]
+MapCategoryFilter = Literal["all", "hospital", "ambulatory", "residential"]
+HoursFilterKey = Literal["open_now", "open_24h", "open_weekends"]
+MapCenterTarget = Literal["user", "anchor", "downtown", "fit_results"]
+MapOrigin = Literal["user", "anchor"]
+ResultRef = Literal["first_result", "all_results"]
+
+MAX_RADIUS_KM: int = 50
+MAX_PLAN_STEPS: int = 5
+
+
+class SetCategoryStep(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    action:   Literal["set_category"]
+    category: MapCategoryFilter
+
+
+class SetHoursStep(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    action:  Literal["set_hours"]
+    filter:  HoursFilterKey
+    enabled: bool
+
+
+class SetProximityStep(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    action:    Literal["set_proximity"]
+    radius_km: int | None
+
+    @field_validator("radius_km", mode="before")
+    @classmethod
+    def _reject_bool_radius(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("radius_km must not be a boolean")
+        return value
+
+    @field_validator("radius_km")
+    @classmethod
+    def _radius_in_range(cls, value: int | None) -> int | None:
+        if value is not None and not (1 <= value <= MAX_RADIUS_KM):
+            raise ValueError(f"radius_km must be between 1 and {MAX_RADIUS_KM}")
+        return value
+
+
+class ClearFiltersStep(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    action: Literal["clear_filters"]
+
+
+class FocusFacilityStep(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    action: Literal["focus_facility"]
+    target: str = Field(min_length=1)
+
+
+class EmphasizeStep(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    action:  Literal["emphasize"]
+    targets: list[str] | Literal["all_results"]
+
+    @field_validator("targets")
+    @classmethod
+    def _validate_targets(
+        cls, value: list[str] | Literal["all_results"]
+    ) -> list[str] | Literal["all_results"]:
+        if isinstance(value, list):
+            if not (1 <= len(value) <= 10):
+                raise ValueError("targets must contain 1 to 10 items")
+            if any(not item for item in value):
+                raise ValueError("targets items must be non-empty")
+        return value
+
+
+class CenterViewStep(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    action: Literal["center_view"]
+    target: MapCenterTarget
+
+
+class SearchFacilitiesStep(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    action:    Literal["search_facilities"]
+    category:  MapCategoryFilter
+    open_now:  bool
+    origin:    MapOrigin
+    radius_km: int
+    sort:      Literal["distance"]
+    limit:     int
+
+    @field_validator("radius_km", "limit", mode="before")
+    @classmethod
+    def _reject_bool_ints(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("boolean is not allowed for integer fields")
+        return value
+
+    @field_validator("radius_km")
+    @classmethod
+    def _radius_in_range(cls, value: int) -> int:
+        if not (1 <= value <= MAX_RADIUS_KM):
+            raise ValueError(f"radius_km must be between 1 and {MAX_RADIUS_KM}")
+        return value
+
+    @field_validator("limit")
+    @classmethod
+    def _limit_in_range(cls, value: int) -> int:
+        if not (1 <= value <= 10):
+            raise ValueError("limit must be between 1 and 10")
+        return value
+
+
+MapNavStep = Annotated[
+    Union[
+        SetCategoryStep,
+        SetHoursStep,
+        SetProximityStep,
+        ClearFiltersStep,
+        FocusFacilityStep,
+        EmphasizeStep,
+        CenterViewStep,
+        SearchFacilitiesStep,
+    ],
+    Field(discriminator="action"),
+]
+
+
+class MapNavPlan(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    steps: list[MapNavStep] = Field(min_length=1, max_length=MAX_PLAN_STEPS)
+
+
+class MapNavRequest(BaseModel):
+    query:  str = Field(min_length=1, max_length=500)
+    anchor: LatLng | None = None
+
+    @field_validator("anchor")
+    @classmethod
+    def _anchor_in_range(cls, anchor: LatLng | None) -> LatLng | None:
+        if anchor is not None and not (-90 <= anchor.lat <= 90 and -180 <= anchor.lng <= 180):
+            raise ValueError("anchor is out of range")
+        return anchor
+
+
+MapNavOutcome = Literal["plan", "red_flag", "empty", "unavailable"]
+
+
+class MapNavResponse(BaseModel):
+    outcome:          MapNavOutcome
+    plan:             MapNavPlan | None = None
+    nearby_hospitals: list[FacilityCandidate] = Field(default_factory=list)

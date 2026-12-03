@@ -1,0 +1,285 @@
+import asyncio
+import json
+import logging
+import os
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+BACKEND_DIR = os.path.join(os.path.dirname(__file__), "..", "..")
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+
+from llm.base import BaseLLMClient, LLMMessage, LLMResponse, ToolDefinition
+from models import Facility, LatLng
+from services.map_plan import build_facility_index, parse_plan, plan_map_request
+
+
+class FakeLLMClient(BaseLLMClient):
+    def __init__(
+        self,
+        handler: Callable[[list[LLMMessage], list[ToolDefinition] | None, str | None], LLMResponse] | None = None,
+        error: Exception | None = None,
+    ) -> None:
+        self._handler = handler
+        self._error = error
+        self.calls: list[dict[str, Any]] = []
+
+    @property
+    def model_name(self) -> str:
+        return "fake-model"
+
+    async def chat(
+        self,
+        messages: list[LLMMessage],
+        tools: list[ToolDefinition] | None = None,
+        temperature: float = 0.2,
+        stop: list[str] | None = None,
+        force_tool: str | None = None,
+    ) -> LLMResponse:
+        self.calls.append(
+            {
+                "messages": messages,
+                "tools": tools,
+                "temperature": temperature,
+                "stop": stop,
+                "force_tool": force_tool,
+            }
+        )
+        if self._error is not None:
+            raise self._error
+        assert self._handler is not None
+        return self._handler(messages, tools, force_tool)
+
+
+def _make_facility(
+    fid: str | None,
+    name: str,
+    category: str = "hospital",
+    lat: float = 43.659,
+    lng: float = -79.3887,
+    accepted: list[str] | None = None,
+    address: str = "200 Elizabeth St",
+) -> dict[str, Any]:
+    return {
+        "id": fid,
+        "name": name,
+        "category": category,
+        "source_facility_type": "general",
+        "accepted_severity": accepted if accepted is not None else ["routine", "moderate", "urgent", "emergent"],
+        "address": address,
+        "lat": lat,
+        "lng": lng,
+    }
+
+
+def _emit_tool_response(args: dict[str, Any] | str, name: str = "emit_map_plan") -> LLMResponse:
+    serialized = args if isinstance(args, str) else json.dumps(args)
+    return LLMResponse(
+        content=None,
+        tool_calls=[{"id": "call-1", "name": name, "arguments": serialized}],
+        finish_reason="tool_calls",
+        model="fake-model",
+        usage={"prompt_tokens": 10, "completion_tokens": 5},
+    )
+
+
+def test_red_flag_query_never_calls_model_and_returns_hospitals() -> None:
+    facilities = [
+        _make_facility("clinic-near", "Near Walk-In", category="ambulatory", lat=43.6535, lng=-79.3835, accepted=["routine", "moderate"]),
+        _make_facility("hosp-far", "Far General Hospital", category="hospital", lat=43.75, lng=-79.40, accepted=["emergent"]),
+        _make_facility("hosp-near", "Toronto General Hospital", category="hospital", lat=43.659, lng=-79.3887, accepted=["emergent"]),
+    ]
+    llm = FakeLLMClient(error=AssertionError("model must not be called on red flag"))
+
+    res = asyncio.run(
+        plan_map_request(
+            "I have crushing chest pain",
+            LatLng(lat=43.6532, lng=-79.3832),
+            facilities,
+            llm,
+        )
+    )
+
+    assert res.outcome == "red_flag"
+    assert res.plan is None
+    assert len(res.nearby_hospitals) >= 1
+    assert res.nearby_hospitals[0].id == "hosp-near"
+    assert len(llm.calls) == 0
+
+
+def test_red_flag_without_anchor_uses_loaded_hospitals_nearest_downtown() -> None:
+    facilities = [
+        _make_facility("hosp-far", "North York General", category="hospital", lat=43.80, lng=-79.38, accepted=["emergent"]),
+        _make_facility("hosp-dt", "Downtown Hospital", category="hospital", lat=43.659, lng=-79.3887, accepted=["emergent"]),
+    ]
+    llm = FakeLLMClient(error=AssertionError("model must not be called on red flag"))
+
+    res = asyncio.run(plan_map_request("I can't breathe", None, facilities, llm))
+
+    assert res.outcome == "red_flag"
+    assert res.plan is None
+    assert len(res.nearby_hospitals) >= 1
+    assert res.nearby_hospitals[0].id == "hosp-dt"
+    assert len(llm.calls) == 0
+
+
+def test_five_health_sentences_return_empty_or_red_flag() -> None:
+    # "kid with fever" and "mom fell and hit her head" are known misses of the red-flag regex;
+    # the prompt instructs the model to return an empty steps list for any health/symptom request.
+    facilities = [_make_facility("hosp-1", "Toronto General Hospital")]
+    llm = FakeLLMClient(handler=lambda _m, _t, _f: _emit_tool_response({"steps": []}))
+
+    sentences = [
+        "I have crushing chest pain",
+        "I can't breathe properly",
+        "His face is drooping and speech is slurred",
+        "my kid has a fever",
+        "mom fell and hit her head",
+    ]
+    outcomes: list[str] = []
+    for sentence in sentences:
+        res = asyncio.run(plan_map_request(sentence, None, facilities, llm))
+        outcomes.append(res.outcome)
+        assert res.outcome in ("red_flag", "empty")
+        assert res.plan is None
+
+    assert outcomes[:3] == ["red_flag", "red_flag", "red_flag"]
+    assert outcomes[3:] == ["empty", "empty"]
+
+
+def test_model_exception_returns_unavailable() -> None:
+    facilities = [_make_facility("hosp-1", "Toronto General Hospital")]
+
+    for exc in (RuntimeError("boom"), asyncio.TimeoutError()):
+        llm = FakeLLMClient(error=exc)
+        res = asyncio.run(plan_map_request("show hospitals", None, facilities, llm))
+        assert res.outcome == "unavailable"
+        assert res.plan is None
+        assert res.nearby_hospitals == []
+
+
+def test_malformed_tool_output_returns_empty() -> None:
+    facilities = [_make_facility("hosp-1", "Toronto General Hospital")]
+    bad_responses = [
+        _emit_tool_response("{not json"),
+        _emit_tool_response({"steps": [{"action": "set_category", "category": "hospital"}]}, name="wrong_tool"),
+        LLMResponse(content="no tool", tool_calls=None, finish_reason="stop", model="fake", usage={}),
+        _emit_tool_response({"steps": [{"action": "rank_by_wait"}]}),
+        _emit_tool_response({"steps": [{"action": "center_view", "target": "downtown", "lat": 43.65}]}),
+    ]
+
+    for resp in bad_responses:
+        llm = FakeLLMClient(handler=lambda _m, _t, _f, r=resp: r)
+        res = asyncio.run(plan_map_request("show hospitals", None, facilities, llm))
+        assert res.outcome == "empty"
+        assert res.plan is None
+
+
+def test_valid_plan_returns_plan() -> None:
+    facilities = [_make_facility("fac-1", "Toronto General Hospital")]
+    llm = FakeLLMClient(
+        handler=lambda _m, _t, _f: _emit_tool_response(
+            {
+                "steps": [
+                    {"action": "set_category", "category": "hospital"},
+                    {"action": "focus_facility", "target": "fac-1"},
+                ]
+            }
+        )
+    )
+
+    res = asyncio.run(plan_map_request("focus Toronto General", None, facilities, llm))
+
+    assert res.outcome == "plan"
+    assert res.plan is not None
+    assert len(res.plan.steps) == 2
+    assert llm.calls[0]["force_tool"] == "emit_map_plan"
+
+
+def test_index_skips_facility_without_id() -> None:
+    model_without_id = Facility(
+        name="Model Without Id",
+        category="ambulatory",
+        source_facility_type="clinic",
+        accepted_severity=["routine"],
+        address="10 Queen St",
+        lat=43.65,
+        lng=-79.38,
+        id=None,
+    )
+    facilities = [
+        _make_facility("fac-1", "Valid Hospital", address="200 Elizabeth St"),
+        _make_facility(None, "Dict None Id"),
+        _make_facility("", "Dict Empty Id"),
+        model_without_id,
+    ]
+
+    index = build_facility_index(facilities)
+
+    assert len(index) == 1
+    assert index[0] == {
+        "id": "fac-1",
+        "name": "Valid Hospital",
+        "category": "hospital",
+        "address": "200 Elizabeth St",
+    }
+
+
+def test_shared_cases_tagged_server_are_rejected() -> None:
+    cases_path = Path(__file__).resolve().parents[3] / "shared" / "mapNavCases.json"
+    cases = json.loads(cases_path.read_text(encoding="utf-8"))
+    server_cases = [c for c in cases if "server" in c["layers"]]
+    assert len(server_cases) > 0
+
+    for case in server_cases:
+        parsed = parse_plan(
+            case["plan"],
+            frozenset(case["facility_ids"]),
+            has_user_coords=case["origins"]["hasUserCoords"],
+            has_anchor=case["origins"]["hasAnchor"],
+        )
+        if case["expect"] == "ok":
+            assert parsed is not None, f"expected ok for case {case['name']}"
+        else:
+            assert parsed is None, f"expected rejection ({case['expect']}) for case {case['name']}"
+
+
+def test_logs_contain_no_query_text(caplog: pytest.LogCaptureFixture) -> None:
+    facilities = [_make_facility("fac-1", "Toronto General Hospital")]
+    llm = FakeLLMClient(
+        handler=lambda _m, _t, _f: _emit_tool_response(
+            {"steps": [{"action": "set_category", "category": "hospital"}]}
+        )
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        asyncio.run(
+            plan_map_request(
+                "CANARY_RF_98765 chest pain",
+                LatLng(lat=43.6532, lng=-79.3832),
+                facilities,
+                llm,
+            )
+        )
+        asyncio.run(
+            plan_map_request(
+                "CANARY_PLAN_12345 open hospitals",
+                LatLng(lat=43.6532, lng=-79.3832),
+                facilities,
+                llm,
+            )
+        )
+
+    all_log_text = " ".join(
+        [rec.getMessage() + " " + repr(rec.__dict__) for rec in caplog.records]
+    )
+    assert "CANARY_RF_98765" not in all_log_text
+    assert "CANARY_PLAN_12345" not in all_log_text
+    assert "43.6532" not in all_log_text
+    assert "-79.3832" not in all_log_text
+    assert "red_flag" in all_log_text
+    assert "plan" in all_log_text
