@@ -126,3 +126,158 @@ def test_sufficiency_view_verifies_quotes_and_regex() -> None:
     _, _, capped = _sufficiency_view(None, ["hello"], 4, max_followups=4)
     assert capped.action == "classify_with_gaps"
     assert tuple(required_items(None)) == required
+
+
+# ---- enforce (Task 5) -------------------------------------------------------------------------
+
+from services.llm_agent import capped_reply_fingerprint
+from services.triage_state import SAFE_FAILURE_LINE, UNIVERSAL_QUESTIONS
+
+GENERIC_LINES = (
+    "Could you tell me more about your symptoms?",
+    "I need a bit more information. Can you describe your symptoms?",
+)
+NEUTRAL = "my head hurts and I feel tired"
+
+
+def _all_reported(text: str) -> dict:
+    """A report that answers all 8 universal items with one quote found in `text`."""
+    quote = text.split(",")[0]
+    facts = [{"item_id": f"u:{c}", "status": "answered", "quote": quote} for c in UNIVERSAL_QUESTIONS]
+    return _report(facts)
+
+
+def _grow(history: list[dict], user: str, result: dict) -> list[dict]:
+    return [*history, {"role": "user", "content": user}, {"role": "assistant", "content": result["response"]}]
+
+
+def test_enforce_classifies_on_turn_one_when_all_items_reported_with_valid_quotes(monkeypatch) -> None:
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
+    client = _Recorder(_resp(None, _triage("routine"), _all_reported(NEUTRAL)), _resp("Rest and see a pharmacist."))
+    result = _respond(client, NEUTRAL, [])
+    assert result["turn_type"] == "triage" and result["severity"] == "routine"
+    assert result["sufficiency"]["covered"] is True and result["sufficiency"]["missing"] == []
+
+
+def test_enforce_suppresses_classification_when_items_missing_and_asks_fixed_question(monkeypatch) -> None:
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
+    client = _Recorder(_resp("Anything else going on?", _triage("routine"), _report()))
+    result = _respond(client, NEUTRAL, HISTORY)  # 3 user turns: the old min-turn gate would let this through
+    assert result["turn_type"] == "followup" and result["severity"] is None
+    assert result["response"] == UNIVERSAL_QUESTIONS["chest_pain"]
+    assert result["sufficiency"]["replaced_question"] is True
+    assert result["sufficiency"]["missing"][0] == "u:chest_pain" and len(result["sufficiency"]["missing"]) == 8
+
+
+def test_enforce_keeps_the_model_question_when_it_asks_for_the_next_missing_item(monkeypatch) -> None:
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
+    client = _Recorder(_resp("Is there any pain in your chest?", _report(asking="u:chest_pain")))
+    result = _respond(client, NEUTRAL, [])
+    assert result["response"] == "Is there any pain in your chest?"
+    assert result["sufficiency"]["replaced_question"] is False and result["sufficiency"]["asking"] == "u:chest_pain"
+
+
+@pytest.mark.parametrize("response", [
+    _resp(None, _triage("routine"), _report()),            # suppressed classification, no text
+    _resp(None, _call("something_else", {})),               # unexpected tool call
+    _resp(None),                                            # nothing at all
+])
+def test_enforce_never_shows_generic_line(monkeypatch, response: LLMResponse) -> None:
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
+    result = _respond(_Recorder(response), NEUTRAL, [])
+    assert result["response"] not in GENERIC_LINES and result["response"] == UNIVERSAL_QUESTIONS["chest_pain"]
+
+
+def test_enforce_reclassifies_instead_of_generic_line_when_nothing_is_missing(monkeypatch) -> None:
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
+    client = _Recorder(_resp(None, _all_reported(NEUTRAL)), _resp(None, _triage("moderate")), _resp("See a clinic."))
+    result = _respond(client, NEUTRAL, [])
+    assert result["turn_type"] == "triage" and result["severity"] == "moderate"
+    assert client.calls[1]["force_tool"] == "triage_response"
+
+
+def test_enforce_replaces_reask_of_answered_item(monkeypatch, caplog) -> None:
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
+    text = "my head hurts, no choking"
+    facts = [{"item_id": "u:choking", "status": "answered", "quote": "no choking"}]
+    client = _Recorder(_resp("Are you choking?", _report(facts, "u:choking")))
+    with caplog.at_level(logging.INFO, logger="services.llm_agent"):
+        result = _respond(client, text, [])
+    assert result["response"] == UNIVERSAL_QUESTIONS["chest_pain"]
+    assert result["sufficiency"]["replaced_question"] is True
+    assert len(_records(caplog, "sufficiency_reask_blocked")) == 1
+
+
+def test_provider_without_report_facts_asks_until_cap_and_never_ends_routine(monkeypatch) -> None:
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
+    history: list[dict] = []
+    final = None
+    for turn in range(6):
+        client = _Recorder(_resp(None, _triage("routine")), _resp("You are fine."))
+        result = _respond(client, f"{NEUTRAL} turn {turn}", history)
+        if result["turn_type"] == "triage":
+            final = result
+            break
+        assert result["severity"] is None
+        history = _grow(history, f"{NEUTRAL} turn {turn}", result)
+    assert final is not None and final["severity"] != "routine"
+    assert final["severity"] == "moderate"
+
+
+def test_cap_with_gaps_raises_routine_to_moderate_and_appends_line(monkeypatch) -> None:
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
+    history = [m for i in range(4) for m in ({"role": "user", "content": f"{NEUTRAL} {i}"}, {"role": "assistant", "content": "ok"})]
+    result = _respond(_Recorder(_resp(None, _triage("routine"), _report()), _resp("You are fine.")), NEUTRAL, history)
+    assert result["severity"] == "moderate" and result["response"].endswith(SAFE_FAILURE_LINE)
+    assert len(result["sufficiency"]["missing"]) == 8
+
+
+@pytest.mark.parametrize("severity", ["urgent", "emergent"])
+def test_cap_with_gaps_keeps_urgent_and_emergent(monkeypatch, severity: str) -> None:
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
+    history = [m for i in range(4) for m in ({"role": "user", "content": f"{NEUTRAL} {i}"}, {"role": "assistant", "content": "ok"})]
+    result = _respond(_Recorder(_resp(None, _triage(severity), _report()), _resp("Go now.")), NEUTRAL, history)
+    assert result["severity"] == severity and SAFE_FAILURE_LINE not in result["response"]
+
+
+def test_emergent_bypasses_gate_with_gaps(monkeypatch) -> None:
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
+    result = _respond(_Recorder(_resp(None, _triage("emergent"), _report()), _resp("Go now.")), NEUTRAL, [])
+    assert result["turn_type"] == "triage" and result["severity"] == "emergent"
+
+
+def test_off_mode_still_uses_min_turns(monkeypatch) -> None:
+    monkeypatch.delenv("TRIAGE_SUFFICIENCY", raising=False)
+    result = _respond(_Recorder(_resp(None, _triage("routine"))), NEUTRAL, [])
+    assert result["turn_type"] == "followup" and result["response"] == "Could you tell me more about your symptoms?"
+    assert "sufficiency" not in result
+
+
+def test_fingerprint_covers_the_safe_failure_line_only_when_enforcing(monkeypatch) -> None:
+    monkeypatch.delenv("TRIAGE_SUFFICIENCY", raising=False)
+    off = capped_reply_fingerprint()
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "shadow")
+    assert capped_reply_fingerprint() == off
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
+    assert SAFE_FAILURE_LINE in capped_reply_fingerprint() and SAFE_FAILURE_LINE not in off
+
+
+def _four_turns() -> list[dict]:
+    return [m for i in range(4) for m in ({"role": "user", "content": f"{NEUTRAL} {i}"}, {"role": "assistant", "content": "ok"})]
+
+
+def test_forced_turn_still_receives_the_report_so_covered_routine_stays_routine(monkeypatch) -> None:
+    # At the cap the old path forces triage_response, which would hide report_facts and make every item look missing.
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
+    client = _Recorder(_resp(None, _triage("routine"), _all_reported(NEUTRAL)), _resp("You are fine."))
+    result = _respond(client, NEUTRAL, _four_turns())
+    assert client.calls[0]["force_tool"] is None and "report_facts" in client.calls[0]["tools"]
+    assert result["severity"] == "routine" and SAFE_FAILURE_LINE not in result["response"]
+
+
+def test_forced_turn_falls_back_to_a_hard_forced_call_when_the_model_skips_classifying(monkeypatch) -> None:
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
+    client = _Recorder(_resp("Tell me more."), _resp(None, _triage("urgent")), _resp("Go to urgent care."))
+    result = _respond(client, NEUTRAL, _four_turns())
+    assert client.calls[1]["force_tool"] == "triage_response"
+    assert result["turn_type"] == "triage" and result["severity"] == "urgent"

@@ -52,9 +52,11 @@ from services.triage_eval import (
     reply_problem,
 )
 from services.triage_state import (
+    SAFE_FAILURE_LINE,
     Decision,
     KnownFacts,
     RequiredItem,
+    apply_cap_floor,
     decide,
     missing_items,
     required_items,
@@ -237,8 +239,10 @@ def capped_reply_fingerprint() -> str:
     """Every fixed string and template a capped turn can show, rendered. The eval manifest hashes it,
     so changing any wording starts a new configuration instead of silently mixing two."""
     sample_facility = {"name": "Sample Hospital", "address": "1 Sample St", "distanceKm": 1.0}
+    # The line exists only under enforce, so the hash of every other configuration stays what it was.
+    extra = [SAFE_FAILURE_LINE] if triage_sufficiency_mode() == "enforce" else []
     return "\n".join([
-        SAFETY_LINE, CAPPED_NOTE, REPLACED_NOTE, CAPPED_NO_RESULT, EMERGENT_OPENER,
+        *extra, SAFETY_LINE, CAPPED_NOTE, REPLACED_NOTE, CAPPED_NO_RESULT, EMERGENT_OPENER,
         facility_fact(None, "emergent"), facility_fact(None, "moderate"), facility_fact(sample_facility, "urgent"),
         capped_reply("urgent", sample_facility), capped_reply("emergent", None), capped_reply("emergent", sample_facility),
         capped_reply("urgent", sample_facility, capped=False), capped_reply("emergent", None, capped=False),
@@ -298,6 +302,17 @@ def _sufficiency_view(
     missing = missing_items(required, known)
     decision = decide(missing, user_turns, max_followups, token_capped)
     return known, required, decision
+
+
+def _sufficiency_debug(decision: Decision, report_args: dict | None, replaced_question: bool) -> dict:
+    """The optional `sufficiency` field of an enforced turn: ids only, never patient text."""
+    asking = report_args.get("asking") if isinstance(report_args, dict) else None
+    return {
+        "covered": not decision.missing,
+        "missing": [item.item_id for item in decision.missing],
+        "asking": asking if isinstance(asking, str) and asking else None,
+        "replaced_question": replaced_question,
+    }
 
 
 def _followup(text: str, ctx: _TurnContext, question: dict | None = None) -> dict:
@@ -471,6 +486,24 @@ class LLMAgent:
                 extra={"error_type": type(exc).__name__, "user_turns": user_turns},
             )
 
+    def _sufficiency_followup(
+        self, text: str | None, tool_calls: list[dict], known: KnownFacts, decision: Decision, ctx: _TurnContext,
+    ) -> dict:
+        """An enforced follow-up. The model's own wording goes out only when it is asking about the item
+        the stop rule wants next; otherwise the fixed question for that item does, so the patient is
+        never asked something already answered and never sees a generic line."""
+        item = decision.next_item
+        asking = ctx.report_args.get("asking") if isinstance(ctx.report_args, dict) else None
+        if isinstance(asking, str) and asking in known:
+            logger.warning("sufficiency_reask_blocked", extra={"asking": asking})
+        keep = bool(text) and item is not None and asking == item.item_id
+        question = None
+        if keep:
+            text, question, _ = _slot_turn(text, tool_calls) if slot_buttons_enabled() else (text, None, None)
+        result = _followup(text if keep and text else (item.question if item else SAFE_FAILURE_LINE), ctx, question)
+        result["sufficiency"] = _sufficiency_debug(decision, ctx.report_args, not keep)
+        return result
+
     async def _floor_triage(
         self, flags: list[RedFlag], messages: list[LLMMessage], lat: float | None, lng: float | None,
         user_turns: int, ctx: _TurnContext,
@@ -564,9 +597,15 @@ class LLMAgent:
         force: bool,
         user_turns: int = 0,
         ctx: _TurnContext | None = None,
+        hard_force: bool = False,
     ) -> dict:
         ctx = ctx or _TurnContext(conversation_id=None, capped=False)
-        force_tool = TRIAGE_RESPONSE.name if force else None
+        enforce = triage_sufficiency_mode() == "enforce"
+        # Under enforce a forced turn is first asked softly, with report_facts offered next to
+        # triage_response: a hard-forced call cannot carry the facts, and without them every checklist
+        # item would look missing at the cap. If the model still does not classify, hard_force retries.
+        soft_force = enforce and force and not hard_force
+        force_tool = TRIAGE_RESPONSE.name if force and not soft_force else None
         tools = [*ALL_TOOLS, ASK_SLOT] if slot_buttons_enabled() else ALL_TOOLS
         sufficiency_on = triage_sufficiency_mode() != "off"
         if sufficiency_on and force_tool is None:
@@ -586,8 +625,13 @@ class LLMAgent:
         # when tool_calls is non-empty the tool call takes absolute precedence.
         # report_facts is an internal bookkeeping side channel: capture it on ctx and ignore it below
         # so it never alters turn routing or trips unexpected_tool_call.
-        if resp.tool_calls and sufficiency_on:
-            ctx.report_args = _parse_report_args(resp.tool_calls)
+        if sufficiency_on and any(c.get("name") == REPORT_FACTS.name for c in resp.tool_calls or []):
+            ctx.report_args = _parse_report_args(resp.tool_calls)  # a retry without one keeps the earlier report
+        known, _, decision = (
+            _sufficiency_view(ctx.report_args, ctx.user_texts, user_turns,
+                              max_followups=self._max_followups, token_capped=ctx.capped)
+            if enforce else ({}, (), None)
+        )
         # With the flag off report_facts is not offered, so a stray call stays an unexpected tool call.
         tool_calls = [c for c in (resp.tool_calls or []) if not (sufficiency_on and c.get("name") == REPORT_FACTS.name)]
         if tool_calls:
@@ -603,9 +647,11 @@ class LLMAgent:
                         tool_call = {**tool_call, "arguments": json.dumps(args)}
                     is_emergency = args.get("severity") == "emergent"
                     below_min_turns = user_turns < self._min_turns_before_triage
+                    # Under enforce the gate is "a checklist item is still open", not a turn count.
+                    gated = decision.action == "ask" if decision is not None else below_min_turns
 
-                    # Emergency and ceiling-force both bypass the minimum turn gate
-                    if below_min_turns and not is_emergency and not force:
+                    # Emergency and ceiling-force both bypass the gate
+                    if gated and not is_emergency and not force:
                         logger.warning(
                             "triage_suppressed_below_min_turns",
                             extra={
@@ -614,9 +660,22 @@ class LLMAgent:
                                 "severity": args.get("severity"),
                             },
                         )
+                        if decision is not None:
+                            return self._sufficiency_followup(resp.content, resp.tool_calls or [], known, decision, ctx)
                         return _followup(resp.content or "Could you tell me more about your symptoms?", ctx)
 
                     return await self._handle_triage(tool_call, messages, lat, lng, user_turns, ctx)
+        if decision is not None:
+            # No classification this turn. Never fall back to a generic line: ask the next open item,
+            # or classify now when nothing is open.
+            if not hard_force and (soft_force or decision.action != "ask"):
+                return await self._run(messages, lat, lng, force=True, user_turns=user_turns, ctx=ctx, hard_force=True)
+            if decision.action == "ask":
+                return self._sufficiency_followup(resp.content, resp.tool_calls or [], known, decision, ctx)
+            result = _followup(SAFE_FAILURE_LINE, ctx)  # a hard-forced call still returned no classification
+            result["sufficiency"] = _sufficiency_debug(decision, ctx.report_args, True)
+            return result
+        if tool_calls:
             if not any(c["name"] == ASK_SLOT.name for c in tool_calls):
                 logger.warning("unexpected_tool_call")
                 return _followup("I need a bit more information. Can you describe your symptoms?", ctx)
@@ -665,6 +724,19 @@ class LLMAgent:
                 severity = escalate(severity, True)
                 reasoning = f"{reasoning}; red-flag mismatch"
                 escalated_by_mismatch = True
+        gap_debug: dict | None = None
+        raised_for_gaps = False
+        if triage_sufficiency_mode() == "enforce":
+            # At the cap with checklist items still open, a routine result is not allowed to stand.
+            _, _, gap_decision = _sufficiency_view(
+                ctx.report_args, user_texts, user_turns, max_followups=self._max_followups, token_capped=ctx.capped,
+            )
+            if gap_decision.action == "classify_with_gaps":
+                floored = apply_cap_floor(severity, len(gap_decision.missing))
+                if floored != severity:
+                    logger.warning("sufficiency_cap_floor", extra={"from_severity": severity, "to_severity": floored})
+                    severity, reasoning, raised_for_gaps = floored, f"{reasoning}; safety items unconfirmed at the cap", True
+            gap_debug = _sufficiency_debug(gap_decision, ctx.report_args, False)
         logger.info(
             "triage_called",
             extra={
@@ -724,9 +796,12 @@ class LLMAgent:
             logger.warning("reply_replaced_by_template", extra={"problem": problem, "severity": severity})
             response_text = capped_reply(severity, recommended_facility, capped=False)
 
+        if raised_for_gaps:
+            response_text = f"{response_text} {SAFE_FAILURE_LINE}"
+
         summary = await self._situation_summary(severity, user_texts, ctx)
 
-        return {
+        result = {
             "response": response_text,
             "severity": severity,
             "reasoning": reasoning,
@@ -737,6 +812,9 @@ class LLMAgent:
             "tokens_used": ctx.tokens_used,
             "summary": summary,
         }
+        if gap_debug is not None:
+            result["sufficiency"] = gap_debug
+        return result
 
     async def _situation_summary(self, severity: str, user_texts: list[str], ctx: _TurnContext) -> dict | None:
         """Build a verified or fallback situation summary on the final triage turn when enabled and within budget."""

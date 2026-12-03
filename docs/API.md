@@ -270,6 +270,26 @@ unchanged except `summary: null`.
 
 Settings: `SITUATION_SUMMARY_ENABLED` and `SUMMARY_TIMEOUT_SECONDS`.
 
+### POST `/chat/message`: sufficiency stop rule
+
+Inert unless `TRIAGE_SUFFICIENCY` is `shadow` or `enforce` (default `off`: the fixed minimum-turn rule, the
+prompt and the replies are unchanged). A typo falls back to `off`.
+
+- `shadow`: the model also calls `report_facts`; the server verifies each reported fact against the
+  patient's own words and logs one `sufficiency_shadow` event per turn (what the rule would have done).
+  Nothing the patient sees changes.
+- `enforce`: the turn is classified once every checklist item (eight universal safety items, plus the
+  complaint's red-flag questions when a complaint code is reported) is answered or declined with a quote
+  found in the patient's text, or at the follow-up cap. An open item is asked with a fixed question unless
+  the model asked about that same item; the generic "tell me more" lines are never shown. At the cap with
+  items still open a `routine` result is raised to `moderate` and the reply ends with a fixed line saying
+  the safety questions could not be confirmed and an in-person check is the safe choice. `urgent` and
+  `emergent` are never lowered, and an `emergent` result skips the gate.
+- Result field `sufficiency` (internal, under `enforce` only): `{"covered": bool, "missing": [item ids],
+  "asking": item id | null, "replaced_question": bool}`. Ids only, never patient text. The chat route does
+  not return it yet, so clients do not see it; the type `SufficiencyDebug` in `shared/types.ts` is
+  reserved for when it does.
+
 ### POST `/chat/message` when the server is busy
 
 Past `MAX_TURNS_IN_FLIGHT` turns in flight in a process, a turn is refused at once with
