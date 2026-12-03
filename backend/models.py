@@ -3,7 +3,7 @@ import unicodedata
 from enum import Enum
 from uuid import UUID
 from datetime import datetime
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 class Severity(str, Enum):
     routine  = "routine"
@@ -141,6 +141,17 @@ class NearbyFacilityResult(BaseModel):
     eta_transit_min: int
     eta_drive_min:   int
     wait_minutes:    int | None = None
+
+
+class NearbyRequest(BaseModel):
+    """Body of POST /facilities/nearby (the GET keeps query params for older clients)."""
+    model_config = ConfigDict(extra="forbid")
+
+    lat:              float = Field(ge=-90, le=90)
+    lng:              float = Field(ge=-180, le=180)
+    radius_m:         int = Field(default=5000, ge=1)
+    category:         Literal["hospital", "ambulatory", "residential"] | None = None
+    max_wait_minutes: int | None = Field(default=None, ge=0)
 
 
 class Profile(BaseModel):

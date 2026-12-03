@@ -71,6 +71,15 @@ export interface NearbyFacility {
   wait_minutes:    number | null
 }
 
+// Body of POST /facilities/nearby. The point travels in the body, never in a URL or access log.
+export interface NearbyRequest {
+  lat:               number
+  lng:               number
+  radius_m?:         number   // default 5000, capped at 50000
+  category?:         FacilityCategory
+  max_wait_minutes?: number
+}
+
 export interface TriageRequest {
   message: string;
   lat:     number;

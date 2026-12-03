@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import type { NearbyFacility, UserAnchor } from '../../../shared/types'
+import type { FacilityCategory, NearbyFacility, NearbyRequest, UserAnchor } from '../../../shared/types'
 import { PROXIMITY_OPTIONS } from '../components/map/config/proximity'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
@@ -35,16 +35,15 @@ export function useProximitySearch(
     setLoading(true)
     setError(null)
 
-    const params = new URLSearchParams({
-      lat:      String(anchor.lat),
-      lng:      String(anchor.lng),
-      radius_m: String(radiusM),
+    // POST with the point in the body: coordinates never go in a URL, so no access log keeps them.
+    const body: NearbyRequest = { lat: anchor.lat, lng: anchor.lng, radius_m: radiusM }
+    if (categoryFilter !== 'all') body.category = categoryFilter as FacilityCategory
+
+    fetch(`${BASE_URL}/facilities/nearby`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify(body),
     })
-    if (categoryFilter !== 'all') params.set('category', categoryFilter)
-
-    const url = `${BASE_URL}/facilities/nearby?${params.toString()}`
-
-    fetch(url)
       .then(res => {
         if (!res.ok) throw new Error(`Proximity search failed (${res.status})`)
         return res.json() as Promise<NearbyFacility[]>

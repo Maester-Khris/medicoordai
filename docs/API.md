@@ -279,12 +279,21 @@ A failed read of the conversation history answers `503`.
 
 ---
 
-### GET `/facilities/nearby`
+### POST `/facilities/nearby`
 
-Query: `lat`, `lng`, `radius_m` (default 5000, capped at 50000), optional `category`, optional
-`max_wait_minutes`. Returns up to 50 facilities, nearest first. Under `DEMO_MODE` the search runs
-on the in-memory facility list with a straight-line distance; the three `eta_*_min` fields are
-fixed-speed estimates kept for the response shape and are not travel times from a routing engine.
+Body (JSON, no other keys): `lat` (-90 to 90), `lng` (-180 to 180), optional `radius_m` (default
+5000, at least 1, capped at 50000), optional `category` (`hospital`, `ambulatory` or `residential`),
+optional `max_wait_minutes` (0 or more). Returns up to 50 facilities, nearest first. A bad body
+answers `422`. The point travels in the body so no URL or access log keeps coordinates. Under
+`DEMO_MODE` the search runs on the in-memory facility list with a straight-line distance; the three
+`eta_*_min` fields are fixed-speed estimates kept for the response shape and are not travel times
+from a routing engine. Moving the search to PostGIS on the demo database is a later decision.
+
+### GET `/facilities/nearby` (deprecated)
+
+Same search with `lat`, `lng`, `radius_m`, `category` and `max_wait_minutes` as query parameters,
+which puts the point in the URL. Kept so older clients keep working; the web app uses the POST.
+Remove it once no client calls it.
 
 ## Operations: metrics and settings
 

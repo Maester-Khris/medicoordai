@@ -50,4 +50,30 @@ describe('useProximitySearch', () => {
     await act(async () => resolveB(new Response(JSON.stringify([near('new')]), { status: 200 })))
     expect(seen[seen.length - 1]).toEqual({ n: 1, loading: false })
   })
+
+  it('sends the point in a POST body and never in the URL', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('[]', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const host = document.createElement('div')
+    root = createRoot(host)
+    await act(async () => root!.render(<Probe anchor={A} />))
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url.endsWith('/facilities/nearby')).toBe(true)
+    expect(url).not.toContain('?')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body as string)).toEqual({ lat: A.lat, lng: A.lng, radius_m: 10000 })
+  })
+
+  it('includes the category in the body when one is chosen', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('[]', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    function Cat(): null { useProximitySearch(A, '10 km', 'hospital'); return null }
+    const host = document.createElement('div')
+    root = createRoot(host)
+    await act(async () => root!.render(<Cat />))
+
+    const init = fetchMock.mock.calls[0][1] as RequestInit
+    expect(JSON.parse(init.body as string).category).toBe('hospital')
+  })
 })

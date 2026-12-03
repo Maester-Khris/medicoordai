@@ -15,7 +15,7 @@ from services.facilities import get_all_facilities, apply_wait_filter, annotate_
 from services.wait_cache import current_wait, max_age_seconds
 from services.proximity import find_facilities_within
 from db import supabase_rpc
-from models import MemoryProfileResponse, NearbyFacilityResult
+from models import MemoryProfileResponse, NearbyFacilityResult, NearbyRequest
 from middleware.auth import AuthMiddleware, get_current_user, is_internal_request, require_internal
 from middleware.security_headers import SecurityHeadersMiddleware
 from cache import get_cached_facilities, set_cached_facilities
@@ -226,7 +226,7 @@ async def facilities(
     return Response(content=body, media_type="application/json", headers=headers)
 
 
-@app.get("/facilities/nearby")
+@app.get("/facilities/nearby")  # Deprecated: puts the point in the URL. Kept until no client uses it.
 async def facilities_nearby(
     lat:      float,
     lng:      float,
@@ -258,3 +258,8 @@ async def facilities_nearby(
 
     wait_minutes = {fid: info.get("wait_minutes") for fid, info in current_wait().wait_map.items()}
     return apply_wait_filter(data, "facility_id", max_wait_minutes, wait_minutes)
+
+
+@app.post("/facilities/nearby")
+async def facilities_nearby_post(body: NearbyRequest) -> list[NearbyFacilityResult]:
+    return await facilities_nearby(body.lat, body.lng, body.radius_m, body.category, body.max_wait_minutes)
