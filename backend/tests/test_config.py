@@ -181,3 +181,16 @@ def test_map_nav_mode_defaults_off_and_accepts_guard_modes(monkeypatch: pytest.M
     assert config.map_nav_mode() == "enforce"
     monkeypatch.setenv("MAP_NAV_MODE", "bogus")
     assert config.map_nav_mode() == "off"
+
+
+def test_chat_restore_mode_defaults_off_and_accepts_enforce(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CHAT_RESTORE_MODE", raising=False)
+    assert config.chat_restore_mode() == "off"
+    monkeypatch.setenv("CHAT_RESTORE_MODE", "enforce")
+    assert config.chat_restore_mode() == "enforce"
+    monkeypatch.setenv("CHAT_RESTORE_MODE", "off")
+    assert config.chat_restore_mode() == "off"
+    monkeypatch.setenv("CHAT_RESTORE_MODE", "shadow")
+    assert config.chat_restore_mode() == "off"
+    monkeypatch.setenv("CHAT_RESTORE_MODE", "bogus")
+    assert config.chat_restore_mode() == "off"

@@ -183,6 +183,8 @@ class AppConfig(BaseModel):
     modes_enabled:     list[Literal["car", "bike", "bus", "walk"]]
     routes_up_front:   int = 1
     lookup_enabled:    bool = False
+    map_nav_mode:      Literal["off", "shadow", "enforce"] = "off"
+    chat_restore_mode: Literal["off", "enforce"] = "off"
 
 
 class GeocodeRequest(BaseModel):

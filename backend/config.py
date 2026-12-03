@@ -129,6 +129,11 @@ def map_nav_mode() -> str:
     return guard_mode("MAP_NAV_MODE", "off")
 
 
+def chat_restore_mode() -> Literal["off", "enforce"]:
+    """CHAT_RESTORE_MODE: `enforce` only when set exactly so; anything else is `off`."""
+    return "enforce" if os.environ.get("CHAT_RESTORE_MODE", "").strip().lower() == "enforce" else "off"
+
+
 def followup_style() -> Literal["legacy", "natural"]:
     """Follow-up wording style. Anything but `natural` is `legacy`, with one warning for a bad value."""
     raw = os.environ.get("FOLLOWUP_STYLE", "").strip().lower()

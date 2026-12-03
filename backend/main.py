@@ -26,6 +26,7 @@ from routers.notifications import router as notifications_router
 from routers.demo import router as demo_router
 from routers.routes import router as routes_router
 from routers.geocode import router as geocode_router
+from routers.map_plan import router as map_plan_router
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +97,7 @@ app.include_router(notifications_router)
 app.include_router(demo_router)
 app.include_router(routes_router)
 app.include_router(geocode_router)
+app.include_router(map_plan_router)
 
 
 @app.get("/metrics")
