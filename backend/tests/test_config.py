@@ -160,3 +160,13 @@ def test_lookup_caller_salt_is_none_when_unset(monkeypatch: pytest.MonkeyPatch) 
     assert config.lookup_caller_salt() is None
     monkeypatch.setenv("LOOKUP_CALLER_SALT", " s3cret ")
     assert config.lookup_caller_salt() == "s3cret"
+
+
+def test_triage_sufficiency_mode_defaults_off_and_rejects_typos(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TRIAGE_SUFFICIENCY", raising=False)
+    assert config.triage_sufficiency_mode() == "off"
+    for value in ("shadow", "enforce"):
+        monkeypatch.setenv("TRIAGE_SUFFICIENCY", value)
+        assert config.triage_sufficiency_mode() == value
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enfroce")
+    assert config.triage_sufficiency_mode() == "off"

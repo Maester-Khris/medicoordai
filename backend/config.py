@@ -112,6 +112,11 @@ def red_flag_floor_mode() -> str:
     return guard_mode("RED_FLAG_FLOOR_MODE", "shadow")
 
 
+def triage_sufficiency_mode() -> str:
+    """Sufficiency stop rule: off (fixed-turn behaviour), shadow (log only) or enforce."""
+    return guard_mode("TRIAGE_SUFFICIENCY", "off")
+
+
 def emergency_mismatch_mode() -> str:
     return guard_mode("EMERGENCY_MISMATCH_MODE", "shadow")
 

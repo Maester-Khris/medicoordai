@@ -38,6 +38,7 @@ GUARD_READERS = [
     (config.red_flag_floor_mode, "RED_FLAG_FLOOR_MODE", "shadow"),
     (config.emergency_mismatch_mode, "EMERGENCY_MISMATCH_MODE", "shadow"),
     (config.groundedness_guard_mode, "GROUNDEDNESS_GUARD_MODE", "enforce"),
+    (config.triage_sufficiency_mode, "TRIAGE_SUFFICIENCY", "off"),
 ]
 
 
