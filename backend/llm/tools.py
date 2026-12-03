@@ -118,7 +118,7 @@ EMIT_MAP_PLAN = ToolDefinition(
     description=(
         "Emit a map navigation plan of up to 5 steps using only closed actions "
         "(set_category, set_hours, set_proximity, clear_filters, focus_facility, emphasize, "
-        "center_view, search_facilities), facility IDs from the provided index, typed integers "
+        "center_view, search_facilities), facility IDs from the provided candidates, typed integers "
         "within bounds, and closed enums. Emit steps: [] for any health, medical, or symptom "
         "query. Never write answer text, and never rank by wait time."
     ),

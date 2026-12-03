@@ -44,13 +44,13 @@ MAP_PLAN_SYSTEM_PROMPT: str = (
     "   - `{\"action\": \"set_hours\", \"filter\": \"open_now\" | \"open_24h\" | \"open_weekends\", \"enabled\": true | false}`\n"
     "   - `{\"action\": \"set_proximity\", \"radius_km\": <int 1..50> | null}`\n"
     "   - `{\"action\": \"clear_filters\"}`\n"
-    "   - `{\"action\": \"focus_facility\", \"target\": \"<id from facilities>\" | \"first_result\"}`\n"
-    "   - `{\"action\": \"emphasize\", \"targets\": [\"<id>\", ...] (1..10 IDs from facilities) | \"all_results\"}`\n"
+    "   - `{\"action\": \"focus_facility\", \"target\": \"<id from candidates>\" | \"first_result\"}`\n"
+    "   - `{\"action\": \"emphasize\", \"targets\": [\"<id>\", ...] (1..10 IDs from candidates) | \"all_results\"}`\n"
     "   - `{\"action\": \"center_view\", \"target\": \"user\" | \"anchor\" | \"downtown\" | \"fit_results\"}`\n"
     "   - `{\"action\": \"search_facilities\", \"category\": \"all\" | \"hospital\" | \"ambulatory\" | \"residential\", "
     "\"open_now\": true | false, \"origin\": \"user\" | \"anchor\", \"radius_km\": <int 1..50>, "
     "\"sort\": \"distance\", \"limit\": <int 1..10>}`\n"
-    "5. Only reference facility IDs present in `facilities`. Never invent IDs or add extra fields.\n"
+    "5. Only reference facility IDs present in `candidates` (it is empty unless the query names a facility). Never invent IDs or add extra fields.\n"
     "6. Use `\"user\"` only when `has_user_coords` is true; use `\"anchor\"` only when `has_anchor` is true.\n"
     "7. Include at most one `search_facilities` step, placed before any `\"first_result\"` or `\"all_results\"` reference.\n"
     "8. Place `clear_filters` before any `set_category`, `set_hours`, or `set_proximity` step; never duplicate single-valued "
@@ -149,17 +149,6 @@ def _index_entry(item: Facility | Mapping[str, Any]) -> IndexEntry | None:
     )
 
 
-def build_facility_index(
-    facilities: Sequence[Facility | Mapping[str, Any]],
-) -> list[IndexEntry]:
-    index: list[IndexEntry] = []
-    for item in facilities:
-        entry = _index_entry(item)
-        if entry is not None:
-            index.append(entry)
-    return index
-
-
 def _words(text: str) -> list[str]:
     decomposed = unicodedata.normalize("NFKD", text)
     stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch)).lower()
@@ -194,6 +183,15 @@ def select_candidates(
 
     scored.sort(key=lambda row: (row[0], row[1], row[2]))
     return [row[3] for row in scored[:limit]]
+
+
+def _failure_reason(exc: Exception) -> dict[str, Any]:
+    """Class name and integer status only: a provider message can carry account details."""
+    reason: dict[str, Any] = {"reason": type(exc).__name__}
+    status = getattr(exc, "status_code", None)
+    if isinstance(status, int) and not isinstance(status, bool):
+        reason["status_code"] = status
+    return reason
 
 
 def parse_plan(
@@ -368,14 +366,14 @@ async def plan_map_request(
         logger.info("map_plan_outcome", extra={"outcome": "red_flag"})
         return MapNavResponse(outcome="red_flag", plan=None, nearby_hospitals=hospitals)
 
-    index = build_facility_index(facilities)
-    known_ids = frozenset(entry["id"] for entry in index)
+    candidates = select_candidates(query, facilities)
+    known_ids = frozenset(entry["id"] for entry in candidates)
     user_payload = json.dumps(
         {
             "query": query,
             "has_user_coords": has_user_coords,
             "has_anchor": anchor is not None,
-            "facilities": index,
+            "candidates": candidates,
         }
     )
     messages = [
@@ -393,8 +391,8 @@ async def plan_map_request(
             ),
             timeout=timeout_seconds,
         )
-    except Exception:
-        logger.info("map_plan_outcome", extra={"outcome": "unavailable"})
+    except Exception as exc:
+        logger.info("map_plan_outcome", extra={"outcome": "unavailable", **_failure_reason(exc)})
         return MapNavResponse(outcome="unavailable", plan=None, nearby_hospitals=[])
 
     matched_call: Mapping[str, Any] | None = None
