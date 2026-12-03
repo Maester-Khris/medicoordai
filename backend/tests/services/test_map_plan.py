@@ -15,7 +15,7 @@ if BACKEND_DIR not in sys.path:
 
 from llm.base import BaseLLMClient, LLMMessage, LLMResponse, ToolDefinition
 from models import Facility, LatLng
-from services.map_plan import build_facility_index, parse_plan, plan_map_request
+from services.map_plan import build_facility_index, parse_plan, plan_map_request, select_candidates
 
 
 class FakeLLMClient(BaseLLMClient):
@@ -283,3 +283,75 @@ def test_logs_contain_no_query_text(caplog: pytest.LogCaptureFixture) -> None:
     assert "-79.3832" not in all_log_text
     assert "red_flag" in all_log_text
     assert "plan" in all_log_text
+
+
+# --- select_candidates: a typed facility name picks at most 8 candidates, generic words never match ---
+
+def _named_facilities() -> list[dict[str, Any]]:
+    return [
+        _make_facility("f-sinai", "Mount Sinai Hospital"),
+        _make_facility("f-sick", "Hospital for Sick Children"),
+        _make_facility("f-tgh", "Toronto General Hospital"),
+        _make_facility("f-hotel", "H\u00f4tel-Dieu Community Health Centre"),
+        _make_facility("f-generic", "Community Health Centre"),
+    ]
+
+
+@pytest.mark.parametrize("query", ["hospitals within 3 km", "nearest pharmacy", "clear filters", "show open now"])
+def test_select_candidates_empty_when_query_names_no_facility(query: str) -> None:
+    assert select_candidates(query, _named_facilities()) == []
+
+
+def test_select_candidates_finds_typed_name_ignoring_case_punctuation_and_accents() -> None:
+    assert [c["id"] for c in select_candidates("Show MOUNT, Sinai!", _named_facilities())] == ["f-sinai"]
+    assert [c["id"] for c in select_candidates("focus hotel dieu", _named_facilities())] == ["f-hotel"]
+
+
+def test_select_candidates_returns_index_entries() -> None:
+    entry = select_candidates("mount sinai", _named_facilities())[0]
+    assert entry == {"id": "f-sinai", "name": "Mount Sinai Hospital", "category": "hospital", "address": "200 Elizabeth St"}
+
+
+@pytest.mark.parametrize("query", ["hospital", "health centre", "community care services", "the hospital of the city"])
+def test_select_candidates_generic_words_alone_match_nothing(query: str) -> None:
+    assert select_candidates(query, _named_facilities()) == []
+
+
+def test_select_candidates_requires_half_of_distinctive_words() -> None:
+    facilities = [_make_facility("f-3", "Alpha Beta Gamma Hospital")]
+    assert select_candidates("alpha", facilities) == []
+    assert [c["id"] for c in select_candidates("alpha beta", facilities)] == ["f-3"]
+    two_words = [_make_facility("f-2", "Alpha Beta Clinic")]
+    assert [c["id"] for c in select_candidates("alpha", two_words)] == ["f-2"]
+
+
+def test_select_candidates_orders_by_matched_words_then_name_then_id() -> None:
+    facilities = [
+        _make_facility("f-b", "Beta Centre"),
+        _make_facility("f-a2", "Alpha Beta Clinic"),
+        _make_facility("f-a1", "Alpha Beta Clinic"),
+        _make_facility("f-a", "Alpha Clinic"),
+    ]
+    got = [c["id"] for c in select_candidates("alpha beta", facilities)]
+    assert got == ["f-a1", "f-a2", "f-a", "f-b"]
+
+
+def test_select_candidates_caps_at_limit() -> None:
+    facilities = [_make_facility(f"f-{i:02d}", f"Maple Clinic {i}") for i in range(12)]
+    assert len(select_candidates("maple", facilities)) == 8
+    assert len(select_candidates("maple", facilities, limit=3)) == 3
+
+
+def test_select_candidates_skips_entries_without_id_or_distinctive_words() -> None:
+    model_without_id = Facility(
+        name="Maple Clinic", category="ambulatory", source_facility_type="clinic",
+        accepted_severity=["routine"], address="10 Queen St", lat=43.65, lng=-79.38, id=None,
+    )
+    facilities = [
+        _make_facility(None, "Maple Dict None Id"),
+        _make_facility("", "Maple Dict Empty Id"),
+        _make_facility("f-only-generic", "Community Health Centre"),
+        model_without_id,
+        _make_facility("f-ok", "Maple Clinic"),
+    ]
+    assert [c["id"] for c in select_candidates("maple community health centre", facilities)] == ["f-ok"]
