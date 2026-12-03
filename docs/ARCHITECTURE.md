@@ -125,6 +125,12 @@ The `acceptedSeverity` field drives facility filtering in Tool 2: an `emergent` 
 
 ---
 
+## Map Navigation and Per-Chat State
+
+The map bar sends the typed text to `POST /map/plan`. The route checks the red-flag list in code first (a match returns hospitals and no plan), then makes one forced model call that can only emit a `MapNavPlan` of enumerated steps and facility ids. The client validates the plan (`validateMapPlan`), runs it with a pure function into one `MapViewState`, and keeps one undo snapshot. The answer text is written by code, never by the model. Coordinates and query text travel in request bodies only. Flag `MAP_NAV_MODE`: `off`, `shadow` (logs, changes nothing) or `enforce`. No clinician has reviewed the red-flag list; the health path is tested, not clinically validated.
+
+With `CHAT_RESTORE_MODE=enforce`, one in-memory store keeps each chat's triage result, map view and undo, so switching chats brings back what each chat showed. Route answers are written to the chat that asked. The store lives in browser memory only: a reload clears it, and nothing is written to the URL or to storage. With the flag off, switching chats clears the result as before.
+
 ## Shared Types
 
 All API contract types live in `shared/types.ts`. Both the frontend (TypeScript import) and backend (Pydantic models mirroring the same schema) must stay in sync with this file. See `docs/API.md` for the full contract.
