@@ -18,6 +18,7 @@ Sprints are listed newest first, by the date each started (or, where a section h
   - Check the eval patient scripts (case 10c omits the collision) against their source cases; keep separate non-tuning cases, including non-emergencies.
   - Research how conversational triage decides it has enough information, before the stop rule is designed.
   - Build: remove the 3-turn minimum (`TRIAGE_MIN_TURNS`); the model reads the words and code tracks what is known; ask a specific missing question, never the generic line, never re-ask an answered one; emergencies don't wait; the turn cap stays as the cost limit. Working stop rule: enough information plus red-flag coverage, or the cap. No clinician has reviewed the red-flag list.
+  - **Built behind `TRIAGE_SUFFICIENCY` (off by default; `shadow` logs, `enforce` applies):** the checklist stop rule, fixed questions instead of the generic line, a raised floor at the cap, and the pass/fail runner. Not yet run: the paid run and the shadow week need approval.
 - [ ] **2. Shared tools.** Typed facility search, details and travel times, each travel time labelled confirmed, estimated or unknown; route retries.
   - Fix `/facilities/nearby` here (coordinates column, expand-contract, old path keeps working), so the search tool has one working proximity path.
   - Access-log check first: whether Railway or Vercel logs keep `lat` and `lng` from URLs. Coordinates go in request bodies or tool arguments, never URLs.

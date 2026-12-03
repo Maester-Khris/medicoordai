@@ -166,6 +166,10 @@ REPLACED_NOTE = (
 )
 CAPPED_NO_RESULT = f"I couldn't finish assessing this. {SAFETY_LINE}"
 EMERGENT_OPENER = "Please call 911 now."
+# The generic follow-ups of the fixed-turn path. Named so the sufficiency eval can count how often a patient sees one.
+GENERIC_MORE_INFO = "Could you tell me more about your symptoms?"
+GENERIC_UNEXPECTED_TOOL = "I need a bit more information. Can you describe your symptoms?"
+GENERIC_LINES = (GENERIC_MORE_INFO, GENERIC_UNEXPECTED_TOOL)
 
 
 def capped_reply(severity: str, facility: dict | None, capped: bool = True) -> str:
@@ -662,7 +666,7 @@ class LLMAgent:
                         )
                         if decision is not None:
                             return self._sufficiency_followup(resp.content, resp.tool_calls or [], known, decision, ctx)
-                        return _followup(resp.content or "Could you tell me more about your symptoms?", ctx)
+                        return _followup(resp.content or GENERIC_MORE_INFO, ctx)
 
                     return await self._handle_triage(tool_call, messages, lat, lng, user_turns, ctx)
         if decision is not None:
@@ -678,7 +682,7 @@ class LLMAgent:
         if tool_calls:
             if not any(c["name"] == ASK_SLOT.name for c in tool_calls):
                 logger.warning("unexpected_tool_call")
-                return _followup("I need a bit more information. Can you describe your symptoms?", ctx)
+                return _followup(GENERIC_UNEXPECTED_TOOL, ctx)
 
         # No triage_response in this turn (either an ask_slot call or no tool call): follow-up.
         # With the flag off any ask_slot call is ignored and the text goes out as a typed question.
@@ -687,7 +691,7 @@ class LLMAgent:
         )
         if question is not None:
             logger.info("slot_question", extra={"slot_type": question["slot_type"], "slot_source": source})
-        return _followup(text or "Could you tell me more about your symptoms?", ctx, question)
+        return _followup(text or GENERIC_MORE_INFO, ctx, question)
 
     async def _handle_triage(
         self,

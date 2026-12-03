@@ -37,6 +37,8 @@ class SystemTurnResult:
     severity_line_was_last: bool | None = None
     invalid_severity_coerced: bool = False
     output_limit_reached: bool = False
+    sufficiency: dict | None = None  # the agent's "sufficiency" field, under TRIAGE_SUFFICIENCY=enforce only
+    summary_quotes: list[str] = field(default_factory=list)  # quotes the situation summary cites, if shown
 
 
 class SystemUnderTestPort(ABC):
@@ -101,4 +103,6 @@ class LiveLLMAgentAdapter(SystemUnderTestPort):
             cap_reached=result.get("cap_reached", False),
             tokens_used=result.get("tokens_used", 0),
             complaint_name=context.complaint_name if context and context.matched else None,
+            sufficiency=result.get("sufficiency"),
+            summary_quotes=[e["quote"] for e in (result.get("summary") or {}).get("evidence", []) if "quote" in e],
         )
