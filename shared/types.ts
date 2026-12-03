@@ -235,6 +235,8 @@ export interface AppConfig {
   modes_enabled:     TravelModeKey[]
   routes_up_front?:  number
   lookup_enabled:    boolean
+  map_nav_mode:      MapNavMode
+  chat_restore_mode: ChatRestoreMode
 }
 
 export interface GeocodeRequest {
@@ -308,4 +310,50 @@ export interface MemoryProfileResponse {
   traced_bytes: number      // live tracemalloc total
   rss_bytes:    number      // resident set size of the process
   top:          MemoryProfileSite[]  // largest growth first, at most 20
+}
+
+// ── Map Navigation ────────────────────────────────────────────────────────────
+
+export type MapNavMode        = "off" | "shadow" | "enforce"
+export type ChatRestoreMode   = "off" | "enforce"
+export type MapCategoryFilter = "all" | FacilityCategory
+export type HoursFilterKey    = "open_now" | "open_24h" | "open_weekends"
+export type MapCenterTarget   = "user" | "anchor" | "downtown" | "fit_results"
+export type MapOrigin         = "user" | "anchor"
+export type ResultRef         = "first_result" | "all_results"
+
+export const MAX_RADIUS_KM  = 50
+export const MAX_PLAN_STEPS = 5
+
+export type MapNavStep =
+  | { action: "set_category";      category: MapCategoryFilter }
+  | { action: "set_hours";         filter: HoursFilterKey; enabled: boolean }
+  | { action: "set_proximity";     radius_km: number | null }
+  | { action: "clear_filters" }
+  | { action: "focus_facility";    target: string | ResultRef }
+  | { action: "emphasize";         targets: string[] | ResultRef }
+  | { action: "center_view";       target: MapCenterTarget }
+  | { action: "search_facilities"; category: MapCategoryFilter; open_now: boolean;
+      origin: MapOrigin; radius_km: number; sort: "distance"; limit: number }
+
+export interface MapNavPlan { steps: MapNavStep[] }
+
+export interface MapNavRequest {
+  query:   string
+  anchor?: { lat: number; lng: number } | null
+}
+
+export type MapNavOutcome = "plan" | "red_flag" | "empty" | "unavailable"
+
+export interface MapNavResponse {
+  outcome:          MapNavOutcome
+  plan:             MapNavPlan | null
+  nearby_hospitals: FacilityCandidate[]
+}
+
+export type MapRunEnd = "applied" | "no_match" | "rejected"
+
+export interface MapAlternative {
+  label: string
+  plan:  MapNavPlan
 }

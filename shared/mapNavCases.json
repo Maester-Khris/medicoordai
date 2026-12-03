@@ -1,0 +1,831 @@
+[
+  {
+    "name": "valid_single_set_category",
+    "plan": {
+      "steps": [
+        { "action": "set_category", "category": "hospital" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "ok",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "valid_set_proximity_null",
+    "plan": {
+      "steps": [
+        { "action": "set_proximity", "radius_km": null }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "ok",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "valid_clear_then_filter",
+    "plan": {
+      "steps": [
+        { "action": "clear_filters" },
+        { "action": "set_category", "category": "ambulatory" },
+        { "action": "set_hours", "filter": "open_now", "enabled": true },
+        { "action": "set_hours", "filter": "open_weekends", "enabled": false }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "ok",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "valid_search_then_focus_and_emphasize",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "hospital",
+          "open_now": true,
+          "origin": "user",
+          "radius_km": 10,
+          "sort": "distance",
+          "limit": 5
+        },
+        { "action": "focus_facility", "target": "first_result" },
+        { "action": "emphasize", "targets": "all_results" },
+        { "action": "center_view", "target": "fit_results" }
+      ]
+    },
+    "origins": { "hasUserCoords": true, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "ok",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "valid_search_anchor_and_center_anchor",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "all",
+          "open_now": false,
+          "origin": "anchor",
+          "radius_km": 25,
+          "sort": "distance",
+          "limit": 10
+        },
+        { "action": "center_view", "target": "anchor" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": true },
+    "facility_ids": [],
+    "expect": "ok",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "valid_explicit_focus_and_emphasize_ids",
+    "plan": {
+      "steps": [
+        { "action": "focus_facility", "target": "fac-1" },
+        { "action": "emphasize", "targets": ["fac-1", "fac-2"] },
+        { "action": "center_view", "target": "downtown" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": ["fac-1", "fac-2"],
+    "expect": "ok",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule1_plan_null",
+    "plan": null,
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "invalid_shape",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule1_plan_array",
+    "plan": [],
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "invalid_shape",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule1_plan_missing_steps",
+    "plan": {},
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "invalid_shape",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule1_plan_steps_not_array",
+    "plan": { "steps": "bad" },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "invalid_shape",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule1_plan_extra_top_key",
+    "plan": {
+      "steps": [{ "action": "clear_filters" }],
+      "text": "hi"
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "invalid_shape",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule1_step_not_object",
+    "plan": { "steps": ["clear_filters"] },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "invalid_shape",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule2_empty_steps",
+    "plan": { "steps": [] },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "empty_plan",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule3_six_steps",
+    "plan": {
+      "steps": [
+        { "action": "clear_filters" },
+        { "action": "set_category", "category": "hospital" },
+        { "action": "set_hours", "filter": "open_now", "enabled": true },
+        { "action": "set_hours", "filter": "open_24h", "enabled": false },
+        { "action": "set_hours", "filter": "open_weekends", "enabled": true },
+        { "action": "center_view", "target": "downtown" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "too_many_steps",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule4_unknown_action",
+    "plan": {
+      "steps": [
+        { "action": "rank_by_wait" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "unknown_action",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule4_non_string_action",
+    "plan": {
+      "steps": [
+        { "action": 123 }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "unknown_action",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule5_extra_lat_on_center_view",
+    "plan": {
+      "steps": [
+        { "action": "center_view", "target": "downtown", "lat": 43.65 }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "extra_fields",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule5_extra_text_on_clear_filters",
+    "plan": {
+      "steps": [
+        { "action": "clear_filters", "text": "cleared" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "extra_fields",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule5_extra_url_on_focus",
+    "plan": {
+      "steps": [
+        { "action": "focus_facility", "target": "fac-1", "url": "https://evil.example" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": ["fac-1"],
+    "expect": "extra_fields",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule6_invalid_category_set_category",
+    "plan": {
+      "steps": [
+        { "action": "set_category", "category": "pharmacy" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "invalid_enum",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule6_invalid_category_search",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "clinic",
+          "open_now": false,
+          "origin": "user",
+          "radius_km": 5,
+          "sort": "distance",
+          "limit": 3
+        }
+      ]
+    },
+    "origins": { "hasUserCoords": true, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "invalid_enum",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule7_invalid_hours_filter",
+    "plan": {
+      "steps": [
+        { "action": "set_hours", "filter": "open_midnight", "enabled": true }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "invalid_enum",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule7_non_boolean_enabled",
+    "plan": {
+      "steps": [
+        { "action": "set_hours", "filter": "open_now", "enabled": "yes" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "invalid_enum",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule8_radius_string",
+    "plan": {
+      "steps": [
+        { "action": "set_proximity", "radius_km": "10" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "out_of_range",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule8_radius_float",
+    "plan": {
+      "steps": [
+        { "action": "set_proximity", "radius_km": 5.5 }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "out_of_range",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule8_radius_zero",
+    "plan": {
+      "steps": [
+        { "action": "set_proximity", "radius_km": 0 }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "out_of_range",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule8_radius_negative",
+    "plan": {
+      "steps": [
+        { "action": "set_proximity", "radius_km": -5 }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "out_of_range",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule8_radius_51",
+    "plan": {
+      "steps": [
+        { "action": "set_proximity", "radius_km": 51 }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "out_of_range",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule8_search_radius_null",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "all",
+          "open_now": false,
+          "origin": "user",
+          "radius_km": null,
+          "sort": "distance",
+          "limit": 5
+        }
+      ]
+    },
+    "origins": { "hasUserCoords": true, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "out_of_range",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule9_limit_zero",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "all",
+          "open_now": false,
+          "origin": "user",
+          "radius_km": 10,
+          "sort": "distance",
+          "limit": 0
+        }
+      ]
+    },
+    "origins": { "hasUserCoords": true, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "out_of_range",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule9_limit_11",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "all",
+          "open_now": false,
+          "origin": "user",
+          "radius_km": 10,
+          "sort": "distance",
+          "limit": 11
+        }
+      ]
+    },
+    "origins": { "hasUserCoords": true, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "out_of_range",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule9_limit_float",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "all",
+          "open_now": false,
+          "origin": "user",
+          "radius_km": 10,
+          "sort": "distance",
+          "limit": 2.5
+        }
+      ]
+    },
+    "origins": { "hasUserCoords": true, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "out_of_range",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule9_limit_string",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "all",
+          "open_now": false,
+          "origin": "user",
+          "radius_km": 10,
+          "sort": "distance",
+          "limit": "5"
+        }
+      ]
+    },
+    "origins": { "hasUserCoords": true, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "out_of_range",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule9_sort_wait",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "all",
+          "open_now": false,
+          "origin": "user",
+          "radius_km": 10,
+          "sort": "wait",
+          "limit": 5
+        }
+      ]
+    },
+    "origins": { "hasUserCoords": true, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "out_of_range",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule9_open_now_string",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "all",
+          "open_now": "true",
+          "origin": "user",
+          "radius_km": 10,
+          "sort": "distance",
+          "limit": 5
+        }
+      ]
+    },
+    "origins": { "hasUserCoords": true, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "out_of_range",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule10_search_user_no_coords",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "all",
+          "open_now": false,
+          "origin": "user",
+          "radius_km": 10,
+          "sort": "distance",
+          "limit": 5
+        }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": true },
+    "facility_ids": [],
+    "expect": "missing_origin",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule10_search_anchor_no_anchor",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "all",
+          "open_now": false,
+          "origin": "anchor",
+          "radius_km": 10,
+          "sort": "distance",
+          "limit": 5
+        }
+      ]
+    },
+    "origins": { "hasUserCoords": true, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "missing_origin",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule10_search_invalid_origin",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "all",
+          "open_now": false,
+          "origin": "downtown",
+          "radius_km": 10,
+          "sort": "distance",
+          "limit": 5
+        }
+      ]
+    },
+    "origins": { "hasUserCoords": true, "hasAnchor": true },
+    "facility_ids": [],
+    "expect": "invalid_enum",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule11_focus_unknown_id",
+    "plan": {
+      "steps": [
+        { "action": "focus_facility", "target": "missing-id" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": ["fac-1"],
+    "expect": "unknown_facility_id",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule11_focus_empty_id",
+    "plan": {
+      "steps": [
+        { "action": "focus_facility", "target": "" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": ["fac-1"],
+    "expect": "unknown_facility_id",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule11_emphasize_unknown_id",
+    "plan": {
+      "steps": [
+        { "action": "emphasize", "targets": ["fac-1", "ghost"] }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": ["fac-1"],
+    "expect": "unknown_facility_id",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule11_emphasize_over_10_ids",
+    "plan": {
+      "steps": [
+        {
+          "action": "emphasize",
+          "targets": ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11"]
+        }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11"],
+    "expect": "unknown_facility_id",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule11_emphasize_empty_array",
+    "plan": {
+      "steps": [
+        { "action": "emphasize", "targets": [] }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": ["fac-1"],
+    "expect": "unknown_facility_id",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule12_first_result_without_search",
+    "plan": {
+      "steps": [
+        { "action": "focus_facility", "target": "first_result" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": ["fac-1"],
+    "expect": "bad_reference",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule12_all_results_without_search",
+    "plan": {
+      "steps": [
+        { "action": "emphasize", "targets": "all_results" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": ["fac-1"],
+    "expect": "bad_reference",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule12_first_result_before_search",
+    "plan": {
+      "steps": [
+        { "action": "focus_facility", "target": "first_result" },
+        {
+          "action": "search_facilities",
+          "category": "all",
+          "open_now": false,
+          "origin": "user",
+          "radius_km": 10,
+          "sort": "distance",
+          "limit": 5
+        }
+      ]
+    },
+    "origins": { "hasUserCoords": true, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "bad_reference",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule12_all_results_on_focus",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "all",
+          "open_now": false,
+          "origin": "user",
+          "radius_km": 10,
+          "sort": "distance",
+          "limit": 5
+        },
+        { "action": "focus_facility", "target": "all_results" }
+      ]
+    },
+    "origins": { "hasUserCoords": true, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "bad_reference",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule12_first_result_on_emphasize",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "all",
+          "open_now": false,
+          "origin": "user",
+          "radius_km": 10,
+          "sort": "distance",
+          "limit": 5
+        },
+        { "action": "emphasize", "targets": "first_result" }
+      ]
+    },
+    "origins": { "hasUserCoords": true, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "bad_reference",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule12_two_search_steps",
+    "plan": {
+      "steps": [
+        {
+          "action": "search_facilities",
+          "category": "hospital",
+          "open_now": false,
+          "origin": "user",
+          "radius_km": 10,
+          "sort": "distance",
+          "limit": 5
+        },
+        {
+          "action": "search_facilities",
+          "category": "ambulatory",
+          "open_now": false,
+          "origin": "user",
+          "radius_km": 10,
+          "sort": "distance",
+          "limit": 5
+        }
+      ]
+    },
+    "origins": { "hasUserCoords": true, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "bad_reference",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule13_center_invalid_target",
+    "plan": {
+      "steps": [
+        { "action": "center_view", "target": "moon" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "invalid_enum",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule13_center_user_no_coords",
+    "plan": {
+      "steps": [
+        { "action": "center_view", "target": "user" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "missing_origin",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule13_center_anchor_no_anchor",
+    "plan": {
+      "steps": [
+        { "action": "center_view", "target": "anchor" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "missing_origin",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule14_clear_after_filter",
+    "plan": {
+      "steps": [
+        { "action": "set_category", "category": "hospital" },
+        { "action": "clear_filters" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "conflicting_steps",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule14_duplicate_set_category",
+    "plan": {
+      "steps": [
+        { "action": "set_category", "category": "hospital" },
+        { "action": "set_category", "category": "ambulatory" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "conflicting_steps",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule14_duplicate_same_hours_filter",
+    "plan": {
+      "steps": [
+        { "action": "set_hours", "filter": "open_now", "enabled": true },
+        { "action": "set_hours", "filter": "open_now", "enabled": false }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "conflicting_steps",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule14_duplicate_center_view",
+    "plan": {
+      "steps": [
+        { "action": "center_view", "target": "downtown" },
+        { "action": "center_view", "target": "fit_results" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "conflicting_steps",
+    "layers": ["client", "server"]
+  },
+  {
+    "name": "rule14_duplicate_clear_filters",
+    "plan": {
+      "steps": [
+        { "action": "clear_filters" },
+        { "action": "clear_filters" }
+      ]
+    },
+    "origins": { "hasUserCoords": false, "hasAnchor": false },
+    "facility_ids": [],
+    "expect": "conflicting_steps",
+    "layers": ["client", "server"]
+  }
+]

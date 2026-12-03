@@ -105,6 +105,23 @@ ever the case on the staging service during a load test.
 
 ---
 
+### GET `/config`
+
+Public runtime configuration (`AppConfig`) fetched by the web app on startup.
+
+| Field | Type | Default / Notes |
+|---|---|---|
+| `demo_mode` | `boolean` | Whether guest demo mode is enabled |
+| `starter_prompts` | `string[]` | Suggested prompts shown on the landing screen |
+| `downtown_fallback` | `{ lat: number, lng: number }` | Default city-center fallback coordinates |
+| `modes_enabled` | `TravelModeKey[]` | Enabled travel modes (`car`, `bike`, `bus`, `walk`) |
+| `routes_up_front` | `number` (optional) | Candidates routed up front |
+| `lookup_enabled` | `boolean` | Whether `POST /geocode` is enabled |
+| `map_nav_mode` | `"off" \| "shadow" \| "enforce"` | Map navigation rollout mode, default `"off"` |
+| `chat_restore_mode` | `"off" \| "enforce"` | Chat session restore mode, default `"off"` |
+
+---
+
 ### POST `/routes`
 
 Travel routes from the caller's position to up to three candidate facilities, for one travel
@@ -177,6 +194,32 @@ Errors, each with body `{ "code": ... }`:
 | 429 | `busy` | Per-IP limit; `Retry-After` is set |
 | 429 | `daily_cap` | Daily credit cap reached and the address is not cached |
 | 503 | `unavailable` | Geoapify failed or Redis is unreachable on a miss |
+
+### POST `/map/plan`
+
+Converts a typed map navigation query into a validated `MapNavPlan` (or a code-owned `red_flag`
+response with the nearest hospitals).
+
+**Flag behavior:** when `MAP_NAV_MODE=off`, returns `404 {"code": "disabled"}`.
+**Auth:** guest (`X-Guest-Id`) or signed-in user.
+**Rate limit:** rate-limited with `429` (`BusyResponse`) in a separate `map_plan` bucket.
+
+**Request (`MapNavRequest`)**
+```ts
+{ "query": string, "anchor"?: { "lat": number, "lng": number } | null }
+```
+
+**Privacy rule:** coordinates and query text appear in the request body only — never in URLs or
+logs.
+
+**Response `200` (`MapNavResponse`)**
+```ts
+{
+  "outcome": "plan" | "red_flag" | "empty" | "unavailable",
+  "plan": MapNavPlan | null,
+  "nearby_hospitals": FacilityCandidate[]
+}
+```
 
 ---
 

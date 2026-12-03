@@ -10,6 +10,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   modes_enabled: ["car", "bike", "bus", "walk"],
   routes_up_front: 1,
   lookup_enabled: false,
+  map_nav_mode: "off",
+  chat_restore_mode: "off",
 }
 
 let pending: Promise<AppConfig> | null = null
