@@ -384,3 +384,54 @@ def test_unavailable_logs_reason_without_message_or_query(caplog: pytest.LogCapt
     all_text = " ".join(r.getMessage() + " " + repr(r.__dict__) for r in caplog.records)
     assert "SECRET_ORG_MESSAGE_424242" not in all_text
     assert "CANARY_QUERY_777" not in all_text
+
+
+# --- payload budget contract tests against the demo seed ---
+
+def _load_seed_facilities() -> list[dict[str, Any]]:
+    env_path = os.environ.get("FACILITIES_SEED_PATH")
+    seed_path = (
+        Path(env_path)
+        if env_path
+        else Path(__file__).resolve().parents[3] / "artifacts" / "demo-seed" / "facilities_clean.json"
+    )
+    if not seed_path.is_file():
+        pytest.skip("demo seed not available: set FACILITIES_SEED_PATH")
+    records = json.loads(seed_path.read_text(encoding="utf-8"))
+    facilities: list[dict[str, Any]] = []
+    for rec in records:
+        item: dict[str, Any] = {
+            "id": rec["facility_id"],
+            "name": rec["facility_name"],
+            "category": rec["category"],
+            "address": rec["address"],
+        }
+        for optional_key in ("lat", "lng", "accepted_severity"):
+            if optional_key in rec:
+                item[optional_key] = rec[optional_key]
+        facilities.append(item)
+    return facilities
+
+
+def _run_plan_and_measure(query: str, facilities: list[dict[str, Any]]) -> tuple[int, dict[str, Any]]:
+    llm = _plan_llm()
+    asyncio.run(plan_map_request(query, None, facilities, llm))
+    total = sum(len(m.content) for m in llm.calls[0]["messages"])
+    return total, _user_payload(llm)
+
+
+def test_payload_budget_no_match_on_full_seed() -> None:
+    facilities = _load_seed_facilities()
+    assert len(facilities) > 100
+    total, _ = _run_plan_and_measure("hospitals within 3 km", facilities)
+    assert total < 4000, f"payload was {total} chars"
+
+
+def test_payload_budget_eight_long_names() -> None:
+    facilities = _load_seed_facilities()
+    longest = sorted(facilities, key=lambda f: len(f["name"]), reverse=True)[:8]
+    query = " and ".join(f["name"] for f in longest)
+    total, payload = _run_plan_and_measure(query, facilities)
+    n = len(payload["candidates"])
+    assert n <= 8, f"payload was {total} chars with {n} candidates"
+    assert total < 8000, f"payload was {total} chars with {n} candidates"
