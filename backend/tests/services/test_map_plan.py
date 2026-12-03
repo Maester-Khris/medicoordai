@@ -15,7 +15,7 @@ if BACKEND_DIR not in sys.path:
 
 from llm.base import BaseLLMClient, LLMMessage, LLMResponse, ToolDefinition
 from models import Facility, LatLng
-from services.map_plan import parse_plan, plan_map_request, select_candidates
+from services.map_plan import MAP_PLAN_SYSTEM_PROMPT, parse_plan, plan_map_request, select_candidates
 
 
 class FakeLLMClient(BaseLLMClient):
@@ -435,3 +435,8 @@ def test_payload_budget_eight_long_names() -> None:
     n = len(payload["candidates"])
     assert n <= 8, f"payload was {total} chars with {n} candidates"
     assert total < 8000, f"payload was {total} chars with {n} candidates"
+
+
+def test_prompt_tells_model_to_use_the_candidate_id_for_a_named_facility() -> None:
+    assert "names a candidate" in MAP_PLAN_SYSTEM_PROMPT
+    assert "focus_facility" in MAP_PLAN_SYSTEM_PROMPT.split("names a candidate")[1].split("\n")[0]
