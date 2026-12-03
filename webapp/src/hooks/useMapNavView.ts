@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import type { Facility, MapNavMode, MapViewState } from '../../../shared/types'
-import { defaultMapView } from '../lib/mapView'
 import type { MapPlanOrigins } from '../lib/mapNavRun'
 import type { LatLng } from '../lib/distance'
 import { useConfig } from './useConfig'
+import { useChatStateStore, type ChatStateStore } from './useChatStateStore'
 import { useMapNav, type UseMapNavResult } from './useMapNav'
 
 interface UseMapNavViewArgs {
@@ -11,6 +11,8 @@ interface UseMapNavViewArgs {
   userCoords: LatLng | null
   /** Changes when the visitor switches to another chat: a pending plan for the old chat is dropped. */
   sessionId: string
+  /** Shared per-chat store; without one the view lives in a single slot, as before. */
+  store?: ChatStateStore
 }
 
 interface UseMapNavViewResult {
@@ -24,15 +26,22 @@ interface UseMapNavViewResult {
 }
 
 // Home and MobileLayout share this wiring: one map view, one map-nav hook, one place that reads the flag.
-export function useMapNavView({ facilities, userCoords, sessionId }: UseMapNavViewArgs): UseMapNavViewResult {
+export function useMapNavView({ facilities, userCoords, sessionId, store: shared }: UseMapNavViewArgs): UseMapNavViewResult {
   const config = useConfig()
   const mode = config.map_nav_mode
-  const [view, setView] = useState<MapViewState>(defaultMapView)
+  const own = useChatStateStore('off')
+  const store = shared ?? own
+  const storeRef = useRef(store)
+  storeRef.current = store
+  const view = store.active.mapView
+  const setView = useCallback((next: MapViewState) => {
+    storeRef.current.write(storeRef.current.activeId, { mapView: next })
+  }, [])
   const origins = useMemo<MapPlanOrigins>(
     () => ({ user: userCoords, anchor: null, downtown: config.downtown_fallback }),
     [userCoords, config.downtown_fallback],
   )
-  const nav = useMapNav({ facilities, view, setView, origins, sessionId, mode })
+  const nav = useMapNav({ facilities, view, setView, origins, sessionId, mode, restoreUndo: config.chat_restore_mode === 'enforce' })
   const controlled = mode === 'enforce'
   return {
     mode,

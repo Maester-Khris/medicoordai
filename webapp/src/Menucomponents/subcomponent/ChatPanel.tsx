@@ -47,7 +47,10 @@ interface ChatPanelProps {
   onModeChange: (mode: TravelModeKey) => void
   onSelectFacility: (facilityId: string) => void
   onNewConversation: () => void
-  onSwitchConversation: () => void
+  /** The visitor opened another past chat: its id, so the page can show that chat's own state. */
+  onSwitchConversation: (nextSessionId: string) => void
+  /** A first message created this chat's session id (the draft becomes that chat). */
+  onSessionCreated?: (sessionId: string) => void
   onCollapse?: () => void
   busyUntil: number | null
   /** Text for the box from the map bar ("Open symptom chat"). Never sent: the visitor reads it and sends it. */
@@ -85,6 +88,7 @@ export function ChatPanel({
   onSelectFacility,
   onNewConversation,
   onSwitchConversation,
+  onSessionCreated,
   onCollapse,
   busyUntil,
   prefill = null,
@@ -150,7 +154,7 @@ export function ChatPanel({
   const handleSelectSession = (session: Session) => {
     // The result card and map route belong to the chat that produced them.
     if (session.id !== activeSessionId) {
-      onSwitchConversation()
+      onSwitchConversation(session.id)
       setProgressStage("idle")
     }
     selectedRef.current = session.id
@@ -203,6 +207,7 @@ export function ChatPanel({
       if (stillHere) {
         selectedRef.current = sid
         setActiveSessionId(sid)
+        onSessionCreated?.(sid)
       }
     }
     const chatId = sid

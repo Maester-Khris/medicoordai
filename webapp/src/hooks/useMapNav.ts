@@ -15,6 +15,8 @@ export interface UseMapNavArgs {
   origins: MapPlanOrigins
   sessionId: string
   mode: MapNavMode
+  /** Keep each chat's undo when the visitor switches chats (the chat-restore flag). */
+  restoreUndo?: boolean
 }
 
 export interface UseMapNavResult {
@@ -60,8 +62,10 @@ function chipLabel(step: MapNavStep): string {
 const UNAVAILABLE_NOTICE = "Couldn't update the map from that."
 const REJECTED_NOTICE = "Could not update the map from that request."
 
+interface UndoBundle { snapshot: MapViewState; plan: MapNavPlan; applied: MapViewState; chips: string[] }
+
 export function useMapNav(args: UseMapNavArgs): UseMapNavResult {
-  const { facilities, view, setView, origins, sessionId, mode } = args
+  const { facilities, view, setView, origins, sessionId, mode, restoreUndo = false } = args
 
   const [status, setStatus] = useState<MapNavStatus>("idle")
   const [answer, setAnswer] = useState<string | null>(null)
@@ -76,6 +80,8 @@ export function useMapNav(args: UseMapNavArgs): UseMapNavResult {
   const planRef = useRef<MapNavPlan | null>(null)
   const appliedViewRef = useRef<MapViewState | null>(null)
   const requestIdRef = useRef(0)
+  const prevSessionRef = useRef<string | null>(null)
+  const undoByChatRef = useRef(new Map<string, UndoBundle>())
   const controllerRef = useRef<AbortController | null>(null)
 
   // The @location anchor arrives with submit, not with the page's origins: it is the plan's anchor until the next request.
@@ -238,6 +244,34 @@ export function useMapNav(args: UseMapNavArgs): UseMapNavResult {
     applyPlan(validation.plan)
   }, [facilities, originsFlags, applyPlan])
 
+  // Must run before the view effect below: it still sees the leaving chat's refs.
+  useEffect(() => {
+    controllerRef.current?.abort()
+    requestIdRef.current++
+    anchorRef.current = null
+    setStatus("idle")
+    setAnswer(null)
+    setAlternatives([])
+    setHospitals([])
+    const previous = prevSessionRef.current
+    prevSessionRef.current = sessionId
+    if (restoreUndo && previous !== null && previous !== sessionId) {
+      if (snapshotRef.current && planRef.current && appliedViewRef.current) {
+        undoByChatRef.current.set(previous, {
+          snapshot: snapshotRef.current, plan: planRef.current, applied: appliedViewRef.current, chips: appliedChips,
+        })
+      } else {
+        undoByChatRef.current.delete(previous)
+      }
+    }
+    const kept = restoreUndo ? undoByChatRef.current.get(sessionId) : undefined
+    snapshotRef.current = kept?.snapshot ?? null
+    planRef.current = kept?.plan ?? null
+    appliedViewRef.current = kept?.applied ?? null
+    setAppliedChips(kept?.chips ?? [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId])
+
   useEffect(() => {
     if (snapshotRef.current && appliedViewRef.current) {
       if (JSON.stringify(view) !== JSON.stringify(appliedViewRef.current)) {
@@ -256,18 +290,6 @@ export function useMapNav(args: UseMapNavArgs): UseMapNavResult {
     }
   }, [])
 
-  useEffect(() => {
-    controllerRef.current?.abort()
-    requestIdRef.current++
-    anchorRef.current = null
-    setStatus("idle")
-    setAnswer(null)
-    setAlternatives([])
-    setHospitals([])
-    snapshotRef.current = null
-    planRef.current = null
-    setAppliedChips([])
-  }, [sessionId])
 
   return {
     submit,

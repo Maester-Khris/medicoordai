@@ -17,6 +17,7 @@ import { AnswerButtons } from '../chat/AnswerButtons'
 import { MapPanel } from '../map'
 import { MapNavBar } from '../map/components/MapNavBar'
 import { useMapNavView } from '../../hooks/useMapNavView'
+import { DRAFT_CHAT_ID, useChatNavKey, useChatStateStore } from '../../hooks/useChatStateStore'
 import { MobileTopBar } from './MobileTopBar'
 import { DrawerMenu } from './DrawerMenu'
 import { BottomNavBar, type MobileTab } from './BottomNavBar'
@@ -75,7 +76,8 @@ export function MobileLayout({
   const [usingFallbackLocation, setUsingFallbackLocation] = useState(false)
   const [lookupAnchor] = useState(readLookupAnchor)
   const geo = useGeolocation()
-  const { triage, applyTriageResult, changeMode, reset: triageReset } = useTriageState()
+  const store = useChatStateStore(config.chat_restore_mode)
+  const { triage, applyTriageResult, changeMode, reset: triageReset } = useTriageState(store)
 
   // Chat state (previously in AiAssistantTab)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
@@ -97,7 +99,8 @@ export function MobileLayout({
   const [highlightRequest, setHighlightRequest] = useState<HighlightRequest | null>(null)
   const [nearestPlaceIds, setNearestPlaceIds] = useState<string[] | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
-  const mapNav = useMapNavView({ facilities, userCoords: geo.coords, sessionId: activeSessionId ?? 'draft' })
+  const { navKey, promoteDraft } = useChatNavKey(store, conversationRef.current)
+  const mapNav = useMapNavView({ facilities, userCoords: geo.coords, sessionId: navKey, store })
 
   // While the map's nearest view is active, the list shows only those facilities in the same distance order.
   const listedFacilities = useMemo(() => {
@@ -125,6 +128,7 @@ export function MobileLayout({
 
   const handleNewConversation = useCallback(() => {
     conversationRef.current += 1
+    store.activate(DRAFT_CHAT_ID)
     triageReset()
     setHighlightRequest(null)
     setActiveSessionId(null)
@@ -133,7 +137,7 @@ export function MobileLayout({
     setProgressStage('idle')
     setPendingQuestion(null)
     setChosenId(null)
-  }, [triageReset])
+  }, [triageReset, store])
 
   const handleApplyTriage = useCallback(async (
     result: TriageResult,
@@ -176,7 +180,7 @@ export function MobileLayout({
       }
       sid = session.id
       // The message is still sent if the visitor moved on; only the screen is left alone.
-      if (onScreen()) setActiveSessionId(sid)
+      if (onScreen()) { setActiveSessionId(sid); promoteDraft(sid) }
     }
 
     const optimisticMsg: Message = {
@@ -233,7 +237,7 @@ export function MobileLayout({
         setProgressStage('idle')
       }
     }
-  }, [omniValue, user, geo, activeSessionId, createSession, sendMessage, handleApplyTriage, config, busyUntil])
+  }, [omniValue, user, geo, activeSessionId, createSession, sendMessage, handleApplyTriage, config, busyUntil, promoteDraft])
 
   const handleModeChange = useCallback((mode: TravelModeKey) => { void changeMode(mode) }, [changeMode])
 

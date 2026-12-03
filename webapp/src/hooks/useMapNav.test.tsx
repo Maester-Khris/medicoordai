@@ -56,14 +56,14 @@ function queueFetch(): Pending[] {
   return pending
 }
 
-interface HarnessProps { sessionId: string; mode: MapNavMode }
+interface HarnessProps { sessionId: string; mode: MapNavMode; restoreUndo?: boolean }
 let root: Root | null = null
 let nav: ReturnType<typeof useMapNav>
 let currentView: MapViewState
 let externalSetView: (v: MapViewState) => void
 const setViewSpy = vi.fn()
 
-function Harness({ sessionId, mode }: HarnessProps): null {
+function Harness({ sessionId, mode, restoreUndo }: HarnessProps): null {
   const [view, setViewState] = useState<MapViewState>(baseView)
   currentView = view
   externalSetView = setViewState
@@ -74,6 +74,7 @@ function Harness({ sessionId, mode }: HarnessProps): null {
     origins: ORIGINS,
     sessionId,
     mode,
+    restoreUndo,
   })
   return null
 }
@@ -171,6 +172,30 @@ describe('useMapNav', () => {
     await submitAndSettle()
     expect(nav.canUndo).toBe(true)
     act(() => externalSetView({ ...currentView, openNow: true }))
+    expect(nav.canUndo).toBe(false)
+  })
+
+  it('undo_is_kept_per_chat_when_restore_is_on', async () => {
+    apiFetchMock.mockResolvedValue(planResponse(CATEGORY_HOSPITAL))
+    mount({ sessionId: 's1', mode: 'enforce', restoreUndo: true })
+    await submitAndSettle()
+    const applied = currentView
+    act(() => { externalSetView(baseView()); root!.render(<Harness sessionId="s2" mode="enforce" restoreUndo />) })
+    expect(nav.canUndo).toBe(false) // chat s2 has nothing to undo
+    act(() => { externalSetView(applied); root!.render(<Harness sessionId="s1" mode="enforce" restoreUndo />) })
+    expect(nav.canUndo).toBe(true)
+    expect(nav.appliedChips).toHaveLength(1)
+    act(() => nav.undo())
+    expect(currentView).toEqual(baseView())
+  })
+
+  it('undo_is_not_kept_across_chats_when_restore_is_off', async () => {
+    apiFetchMock.mockResolvedValue(planResponse(CATEGORY_HOSPITAL))
+    mount({ sessionId: 's1', mode: 'enforce' })
+    await submitAndSettle()
+    const applied = currentView
+    act(() => { externalSetView(baseView()); root!.render(<Harness sessionId="s2" mode="enforce" />) })
+    act(() => { externalSetView(applied); root!.render(<Harness sessionId="s1" mode="enforce" />) })
     expect(nav.canUndo).toBe(false)
   })
 
