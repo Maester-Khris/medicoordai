@@ -15,7 +15,7 @@ if BACKEND_DIR not in sys.path:
 
 from llm.base import BaseLLMClient, LLMMessage, LLMResponse, ToolDefinition
 from models import Facility, LatLng
-from services.map_plan import build_facility_index, parse_plan, plan_map_request, select_candidates
+from services.map_plan import parse_plan, plan_map_request, select_candidates
 
 
 class FakeLLMClient(BaseLLMClient):
@@ -200,35 +200,6 @@ def test_valid_plan_returns_plan() -> None:
     assert llm.calls[0]["force_tool"] == "emit_map_plan"
 
 
-def test_index_skips_facility_without_id() -> None:
-    model_without_id = Facility(
-        name="Model Without Id",
-        category="ambulatory",
-        source_facility_type="clinic",
-        accepted_severity=["routine"],
-        address="10 Queen St",
-        lat=43.65,
-        lng=-79.38,
-        id=None,
-    )
-    facilities = [
-        _make_facility("fac-1", "Valid Hospital", address="200 Elizabeth St"),
-        _make_facility(None, "Dict None Id"),
-        _make_facility("", "Dict Empty Id"),
-        model_without_id,
-    ]
-
-    index = build_facility_index(facilities)
-
-    assert len(index) == 1
-    assert index[0] == {
-        "id": "fac-1",
-        "name": "Valid Hospital",
-        "category": "hospital",
-        "address": "200 Elizabeth St",
-    }
-
-
 def test_shared_cases_tagged_server_are_rejected() -> None:
     cases_path = Path(__file__).resolve().parents[3] / "shared" / "mapNavCases.json"
     cases = json.loads(cases_path.read_text(encoding="utf-8"))
@@ -355,3 +326,61 @@ def test_select_candidates_skips_entries_without_id_or_distinctive_words() -> No
         _make_facility("f-ok", "Maple Clinic"),
     ]
     assert [c["id"] for c in select_candidates("maple community health centre", facilities)] == ["f-ok"]
+
+
+# --- plan_map_request sends candidates only, and logs why the model call failed ---
+
+def _user_payload(llm: FakeLLMClient) -> dict[str, Any]:
+    return json.loads(llm.calls[0]["messages"][1].content)
+
+
+def _plan_llm() -> FakeLLMClient:
+    return FakeLLMClient(handler=lambda _m, _t, _f: _emit_tool_response({"steps": [{"action": "set_category", "category": "hospital"}]}))
+
+
+def test_payload_carries_only_candidates() -> None:
+    facilities = _named_facilities()
+
+    no_name = _plan_llm()
+    asyncio.run(plan_map_request("hospitals within 3 km", None, facilities, no_name))
+    payload = _user_payload(no_name)
+    assert payload["candidates"] == []
+    assert "facilities" not in payload
+
+    typed = _plan_llm()
+    asyncio.run(plan_map_request("show mount sinai", None, facilities, typed))
+    assert [c["id"] for c in _user_payload(typed)["candidates"]] == ["f-sinai"]
+
+
+def test_model_can_reference_a_candidate_id() -> None:
+    llm = FakeLLMClient(handler=lambda _m, _t, _f: _emit_tool_response({"steps": [{"action": "focus_facility", "target": "f-sinai"}]}))
+    res = asyncio.run(plan_map_request("show mount sinai", None, _named_facilities(), llm))
+    assert res.outcome == "plan"
+
+
+def test_model_cannot_reference_a_non_candidate_id() -> None:
+    llm = FakeLLMClient(handler=lambda _m, _t, _f: _emit_tool_response({"steps": [{"action": "focus_facility", "target": "f-tgh"}]}))
+    res = asyncio.run(plan_map_request("show mount sinai", None, _named_facilities(), llm))
+    assert res.outcome == "empty"
+    assert res.plan is None
+
+
+class _StatusError(Exception):
+    def __init__(self, message: str, status_code: int) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def test_unavailable_logs_reason_without_message_or_query(caplog: pytest.LogCaptureFixture) -> None:
+    error = _StatusError("SECRET_ORG_MESSAGE_424242 request too large", 413)
+    with caplog.at_level(logging.DEBUG):
+        res = asyncio.run(plan_map_request("CANARY_QUERY_777 hospitals", None, _named_facilities(), FakeLLMClient(error=error)))
+        asyncio.run(plan_map_request("hospitals", None, _named_facilities(), FakeLLMClient(error=RuntimeError("boom"))))
+
+    assert res.outcome == "unavailable"
+    records = [r for r in caplog.records if r.getMessage() == "map_plan_outcome" and getattr(r, "outcome", "") == "unavailable"]
+    assert [getattr(r, "reason", None) for r in records] == ["_StatusError", "RuntimeError"]
+    assert [getattr(r, "status_code", None) for r in records] == [413, None]
+    all_text = " ".join(r.getMessage() + " " + repr(r.__dict__) for r in caplog.records)
+    assert "SECRET_ORG_MESSAGE_424242" not in all_text
+    assert "CANARY_QUERY_777" not in all_text
