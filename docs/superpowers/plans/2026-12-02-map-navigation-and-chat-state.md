@@ -130,9 +130,9 @@ Why Claude: a model-controlled path next to the 911 line; a wrong rule here fail
 - [ ] **Step 4: Run tests and `npx tsc -b`.** Expect PASS.
 - [ ] **Step 5: Commit** `feat: add useMapNav hook with undo and request cancellation`
 
-### Task 6: Map state lifted, highlight, input bar (Tier 2, Neon High)
+### Task 6: Map state lifted, highlight, input bar (split: Nemotron builds the bar and ring, Claude does the controlled-state edit)
 **Files:**
-- Modify: `webapp/src/components/map/MapPanel.tsx`, `layers/MapFitBounds.tsx`, `components/FacilityMarkerLayer.tsx`, `webapp/src/Menucomponents/Home.tsx`, `webapp/src/components/mobile/MobileLayout.tsx`
+- Modify: `webapp/src/components/map/MapPanel.tsx`, `webapp/src/hooks/useProximitySearch.ts`, `webapp/src/components/map/config/proximity.ts`, `layers/MapFitBounds.tsx`, `components/FacilityMarkerLayer.tsx`, `webapp/src/Menucomponents/Home.tsx`, `webapp/src/components/mobile/MobileLayout.tsx`
 - Create: `webapp/src/components/map/components/MapNavBar.tsx`, `MapNavBar.test.tsx`
 
 **Interfaces:**
@@ -142,7 +142,7 @@ Why Claude: a model-controlled path next to the 911 line; a wrong rule here fail
 
 - [ ] **Step 1: Failing tests:** `panel_uncontrolled_behaves_as_before` (existing MapPanel tests unchanged and green); `controlled_view_drives_filters_and_distance_label_shows_custom_5_km`; `highlighted_ids_get_ring_and_focused_popup_is_bold`; `mapfitbounds_does_not_snap_to_cn_tower_after_a_plan`; `bar_renders_nothing_when_mode_off`; `location_chip_sends_anchor_in_body_never_in_url`; `undo_button_and_chips_render_after_apply`; `alternatives_chips_run_on_tap`; `red_flag_strip_shows_911_and_prefilled_chat_button`; `no_marker_rebuild_on_unrelated_input_change`.
 - [ ] **Step 2: Run, expect FAIL.**
-- [ ] **Step 3: Implement.** Lift filters into `MapViewState` only when controlled; map `highlightedIds` to a stronger marker ring; style from the mockups (dark bar, teal chips, red bypass strip).
+- [ ] **Step 3: Implement in two parts.** Part A (Nemotron via `run.py`, test-gated): `MapNavBar.tsx` and the highlight ring in `FacilityMarkerLayer.tsx`. Part B (Claude writes it, Tier 1): the controlled-state edit of `MapPanel.tsx`, `useProximitySearch.ts` and `config/proximity.ts`. Radius rule: `PROXIMITY_OPTIONS` has only 10, 25, 50+ km, and `useProximitySearch` skips a radius that is not a preset. A custom radius (for example 5 km from `set_proximity`) must therefore query the largest preset that covers it and filter the result client-side by distance; add test `custom_radius_filters_client_side_and_does_not_skip_the_query`. `useProximitySearch` is the POST version since `bc05afb`; keep the body shape. Lift filters into `MapViewState` only when controlled; map `highlightedIds` to a stronger marker ring; style from the mockups (dark bar, teal chips, red bypass strip).
 - [ ] **Step 4: Run the whole webapp suite and `npx tsc -b`.** Expect PASS, no existing test changed.
 - [ ] **Step 5: Commit** `feat: add map navigation bar and controlled map state`
 
