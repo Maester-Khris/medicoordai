@@ -47,10 +47,12 @@ interface OpenableMarkerProps {
   popupPadding:  { top: number; bottom: number }
   zIndexOffset:  number
   children:      ReactNode
+  title?:        string
+  alt?:          string
 }
 
 // A marker whose popup opens on arrival. It behaves like any other popup afterwards: one open at a time.
-function OpenableMarker({ position, icon, eventHandlers, openOnMount, settleKey, popupPadding, zIndexOffset, children }: OpenableMarkerProps) {
+function OpenableMarker({ position, icon, eventHandlers, openOnMount, settleKey, popupPadding, zIndexOffset, children, title, alt }: OpenableMarkerProps) {
   const markerRef = useRef<L.Marker>(null)
   // react-leaflet reads popup options only when the popup is created; the controls grow after that.
   const { top, bottom } = popupPadding
@@ -73,7 +75,7 @@ function OpenableMarker({ position, icon, eventHandlers, openOnMount, settleKey,
     return () => clearTimeout(timer)
   }, [openOnMount, settleKey])
   return (
-    <Marker ref={markerRef} position={position} icon={icon} eventHandlers={eventHandlers} zIndexOffset={zIndexOffset}>
+    <Marker ref={markerRef} position={position} icon={icon} eventHandlers={eventHandlers} zIndexOffset={zIndexOffset} title={title} alt={alt}>
       {children}
     </Marker>
   )
@@ -94,6 +96,29 @@ function groupIcon<T extends { category: string }>(group: T[], iconFor: (place: 
   if (group.length === 1) return iconFor(lead)
   const mixed = group.some(place => place.category !== lead.category)
   return withCountBadge(iconFor(mixed ? { ...lead, category: 'mixed' } : lead), group.length)
+}
+
+function escapeAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function withAriaLabel(icon: L.DivIcon, label: string): L.DivIcon {
+  const escaped = escapeAttr(label)
+  const innerHtml = String(icon.options.html ?? '')
+  const html = `<div role="img" aria-label="${escaped}" style="width:100%;height:100%">${innerHtml}</div>`
+  return L.divIcon({
+    ...icon.options,
+    html,
+  })
+}
+
+function markerName(names: string[]): string {
+  if (names.length === 1) return names[0]
+  return `${names.length} places at this location`
 }
 
 export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pinnedIdRef, distanceMap, openIds, popupPadding = { top: 0, bottom: 0 }, highlightedIds, focusedId }: FacilityMarkerLayerProps) {
@@ -136,12 +161,18 @@ export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pin
           // The recommended place keeps its marker even when it shares a building.
           const lead = group.find(f => f.id === recommendedId) ?? group[0]
           const id = lead.id ?? lead.name
+          const names = group.map(f => f.name)
+          const name = markerName(names)
+          const baseIcon = groupIcon(group, f => getFacilityIcon(f, recommendedId, true), lead)
+          const iconWithAria = withAriaLabel(baseIcon, name)
           return (
             <Marker
               key={id}
               position={[lead.lat, lead.lng]}
-              icon={groupIcon(group, f => getFacilityIcon(f, recommendedId, true), lead)}
+              icon={iconWithAria}
               eventHandlers={facilityHandlers([id])}
+              title={name}
+              alt={name}
             >
               <Popup {...panProps} {...sizeProps(group.length)}>
                 <GroupContent count={group.length}>
@@ -178,16 +209,22 @@ export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pin
         const focused = focusedId != null && ids.includes(focusedId)
         const highlighted = !focused && ids.some(id => highlightedIds?.has(id))
         const baseIcon = groupIcon(group, f => getFacilityIcon(f, null, false), lead)
+        const iconWithRing = focused || highlighted ? withHighlightRing(baseIcon, focused ? 'focus' : 'highlight') : baseIcon
+        const names = group.map(f => f.name)
+        const name = markerName(names)
+        const iconWithAria = withAriaLabel(iconWithRing, name)
         return (
           <OpenableMarker
             key={`${ids.join('+')}:${isOpen}`}
             position={[lead.lat, lead.lng]}
-            icon={focused || highlighted ? withHighlightRing(baseIcon, focused ? 'focus' : 'highlight') : baseIcon}
+            icon={iconWithAria}
             eventHandlers={facilityHandlers(ids)}
             openOnMount={isOpen}
             settleKey={settleKey}
             popupPadding={popupPadding}
             zIndexOffset={focused ? 1000 : highlighted ? 500 : 0}
+            title={name}
+            alt={name}
           >
             <Popup {...panProps} {...sizeProps(group.length)}>
               <GroupContent count={group.length}>

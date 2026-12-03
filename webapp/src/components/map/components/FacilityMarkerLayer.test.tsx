@@ -4,10 +4,11 @@ import { act, createRef, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Facility } from '../../../../../shared/types'
 
-const H = vi.hoisted(() => ({ isMobile: false, popups: [] as Record<string, unknown>[], icons: [] as string[], zOffsets: [] as number[] }))
+const H = vi.hoisted(() => ({ isMobile: false, popups: [] as Record<string, unknown>[], icons: [] as string[], zOffsets: [] as number[], names: [] as Array<{ title?: string; alt?: string }>, triageActive: false }))
 vi.mock('react-leaflet', () => ({
-  Marker: ({ children, icon, zIndexOffset }: { children: ReactNode; icon: { options: { html: string } }; zIndexOffset?: number }) => {
+  Marker: ({ children, icon, zIndexOffset, title, alt }: { children: ReactNode; icon: { options: { html: string } }; zIndexOffset?: number; title?: string; alt?: string }) => {
     H.icons.push(icon.options.html)
+    H.names.push({ title, alt })
     H.zOffsets.push(zIndexOffset ?? 0)
     return <div data-testid="marker">{children}</div>
   },
@@ -15,7 +16,7 @@ vi.mock('react-leaflet', () => ({
   useMap: () => ({ on: () => {}, off: () => {} }),
 }))
 vi.mock('../context/MapContext', () => ({
-  useMapContext: () => ({ activeTriage: { active: false, sessionId: null }, recommendedId: null, isMobile: H.isMobile }),
+  useMapContext: () => ({ activeTriage: { active: H.triageActive, sessionId: null }, recommendedId: null, isMobile: H.isMobile }),
 }))
 vi.mock('../../../lib/guestEvents', () => ({ postDirectionsTapped: vi.fn() }))
 
@@ -35,7 +36,7 @@ const mount = (facilities: Facility[], openIds = new Set(['a'])) => act(() => ro
     popupPadding={{ top: 180, bottom: 200 }} />))
 const markers = () => host.querySelectorAll('[data-testid=marker]')
 
-beforeEach(() => { H.popups = []; H.icons = []; H.zOffsets = []; host = document.createElement('div'); root = createRoot(host) })
+beforeEach(() => { H.popups = []; H.icons = []; H.zOffsets = []; H.names = []; H.triageActive = false; host = document.createElement('div'); root = createRoot(host) })
 afterEach(() => act(() => root.unmount()))
 
 describe('popups', () => {
@@ -99,5 +100,35 @@ describe('highlight from a map plan', () => {
     for (const html of H.icons) expect(html).not.toMatch(/data-highlight|data-focused/)
     expect(host.querySelector('[data-focused="true"]')).toBeNull()
     expect(H.zOffsets.every(z => z === 0)).toBe(true)
+  })
+})
+
+describe('marker names for assistive technology (M-015)', () => {
+  it('markers_have_accessible_names', () => {
+    mount([facility('a', 'hospital'), facility('b', 'ambulatory', 43.7)])
+    expect(H.names).toEqual([{ title: 'Place a', alt: 'Place a' }, { title: 'Place b', alt: 'Place b' }])
+    expect(H.icons[0]).toContain('aria-label="Place a"')
+    expect(H.icons[1]).toContain('aria-label="Place b"')
+  })
+
+  it('a grouped marker says how many places are at that location', () => {
+    mount([facility('a', 'ambulatory'), facility('b', 'ambulatory'), facility('c', 'ambulatory')])
+    expect(H.names).toEqual([{ title: '3 places at this location', alt: '3 places at this location' }])
+    expect(H.icons[0]).toContain('aria-label="3 places at this location"')
+  })
+
+  it('a name with quotes or markup cannot break out of the label', () => {
+    mount([{ ...facility('a', 'hospital'), name: 'Dr. "Smith" & <b>Sons</b>' }])
+    expect(H.icons[0]).toContain('aria-label="Dr. &quot;Smith&quot; &amp; &lt;b&gt;Sons&lt;/b&gt;"')
+    expect(H.icons[0]).not.toContain('<b>Sons')
+  })
+
+  it('markers of a triage result are named too', () => {
+    H.triageActive = true
+    act(() => root.render(
+      <FacilityMarkerLayer displayedFacilities={[]} pinnedIdRef={createRef<string | null>() as never}
+        triageCandidates={[{ id: 't1', name: 'Triage Hospital', category: 'hospital', address: '1 Main St', lat: 43.65, lng: -79.38, distanceKm: 1 }]} />))
+    expect(H.names).toEqual([{ title: 'Triage Hospital', alt: 'Triage Hospital' }])
+    expect(H.icons[0]).toContain('aria-label="Triage Hospital"')
   })
 })
