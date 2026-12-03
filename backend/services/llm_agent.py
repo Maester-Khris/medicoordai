@@ -17,12 +17,13 @@ from config import (
     situation_summary_enabled,
     slot_buttons_enabled,
     summary_timeout_seconds,
+    triage_sufficiency_mode,
 )
 from graph.base import GraphContextProvider
 from graph.factory import get_graph_provider
 from llm.base import BaseLLMClient, LLMMessage, LLMResponse
 from llm.spend import SpendStore, conversation_cap_reached
-from llm.tools import ALL_TOOLS, ASK_SLOT, TRIAGE_RESPONSE
+from llm.tools import ALL_TOOLS, ASK_SLOT, REPORT_FACTS, TRIAGE_RESPONSE
 from services.slots import (
     build_question,
     classify_question,
@@ -49,6 +50,15 @@ from services.triage_eval import (
     check_emergency_mismatch,
     check_facility_groundedness,
     reply_problem,
+)
+from services.triage_state import (
+    Decision,
+    KnownFacts,
+    RequiredItem,
+    decide,
+    missing_items,
+    required_items,
+    verify_facts,
 )
 
 logger = logging.getLogger(__name__)
@@ -247,6 +257,47 @@ class _TurnContext:
     tokens_used: int = field(default=0)
     spent_before: int = 0
     user_texts: list[str] = field(default_factory=list)  # every message the patient has sent, current last
+    report_args: dict | None = None
+
+
+def _parse_report_args(tool_calls: list[dict]) -> dict | None:
+    """Extract the model's report_facts dict if valid; malformed JSON or a non-dict counts as no report
+    so untrusted side-channel output can never break a patient turn."""
+    for call in tool_calls:
+        if not isinstance(call, dict) or call.get("name") != REPORT_FACTS.name:
+            continue
+        try:
+            parsed = json.loads(call["arguments"])
+        except (ValueError, TypeError, KeyError):
+            return None
+        return parsed if isinstance(parsed, dict) else None
+    return None
+
+
+def _sufficiency_view(
+    report_args: dict | None,
+    patient_texts: list[str],
+    user_turns: int,
+    *,
+    max_followups: int,
+    token_capped: bool = False,
+) -> tuple[KnownFacts, tuple[RequiredItem, ...], Decision]:
+    """Pure sufficiency view for one turn: verified facts, required checklist, and stop-rule decision.
+
+    Fact quotes are verified against patient_texts and combined with deterministic red-flag matches,
+    so shadow telemetry and future enforcement evaluate the exact same evidence without logging text.
+    """
+    raw_code = report_args.get("complaint_code") if isinstance(report_args, dict) else None
+    code = raw_code if isinstance(raw_code, str) else None
+    required = required_items(code)
+    known = verify_facts(
+        report_args,
+        patient_texts,
+        regex_categories=[f.category for f in find_red_flags(patient_texts)],
+    )
+    missing = missing_items(required, known)
+    decision = decide(missing, user_turns, max_followups, token_capped)
+    return known, required, decision
 
 
 def _followup(text: str, ctx: _TurnContext, question: dict | None = None) -> dict:
@@ -366,26 +417,59 @@ class LLMAgent:
         floor_mode = red_flag_floor_mode()
         flags = find_red_flags(ctx.user_texts) if floor_mode != "off" else []
         if flags and floor_mode == "enforce":
-            return await self._floor_triage(flags, messages, lat, lng, user_turns, ctx)
+            result = await self._floor_triage(flags, messages, lat, lng, user_turns, ctx)
+        else:
+            result = await self._run(
+                messages, lat, lng,
+                force=force_classify,
+                user_turns=user_turns,
+                ctx=ctx,
+            )
+            if flags:  # shadow: say what the floor would have done, change nothing
+                model_severity = result["severity"]
+                logger.warning(
+                    "red_flag_floor_shadow",
+                    extra={
+                        "categories": [flag.category for flag in flags],
+                        "model_severity": model_severity,
+                        "would_escalate": escalate(model_severity or "routine", True) != model_severity,
+                        "user_turns": user_turns,
+                    },
+                )
+        if triage_sufficiency_mode() == "shadow":
+            self._log_sufficiency_shadow(ctx, user_turns, result["turn_type"])
+        return result
 
-        result = await self._run(
-            messages, lat, lng,
-            force=force_classify,
-            user_turns=user_turns,
-            ctx=ctx,
-        )
-        if flags:  # shadow: say what the floor would have done, change nothing
-            model_severity = result["severity"]
+    def _log_sufficiency_shadow(self, ctx: _TurnContext, user_turns: int, actual_action: str) -> None:
+        """Record what the sufficiency stop rule would have chosen without altering the reply.
+
+        Exists so a week of production traffic can show where the checklist agrees or disagrees with
+        fixed-turn triage before enforcement is allowed to change any patient-facing behaviour.
+        """
+        try:
+            _, _, decision = _sufficiency_view(
+                ctx.report_args,
+                ctx.user_texts,
+                user_turns,
+                max_followups=self._max_followups,
+                token_capped=ctx.capped,
+            )
+            raw_asking = ctx.report_args.get("asking") if isinstance(ctx.report_args, dict) else None
             logger.warning(
-                "red_flag_floor_shadow",
+                "sufficiency_shadow",
                 extra={
-                    "categories": [flag.category for flag in flags],
-                    "model_severity": model_severity,
-                    "would_escalate": escalate(model_severity or "routine", True) != model_severity,
+                    "decision_action": decision.action,
+                    "missing": [item.item_id for item in decision.missing],
+                    "asking": raw_asking if isinstance(raw_asking, str) else None,
                     "user_turns": user_turns,
+                    "actual_action": actual_action,
                 },
             )
-        return result
+        except Exception as exc:
+            logger.warning(
+                "sufficiency_shadow_failed",
+                extra={"error_type": type(exc).__name__, "user_turns": user_turns},
+            )
 
     async def _floor_triage(
         self, flags: list[RedFlag], messages: list[LLMMessage], lat: float | None, lng: float | None,
@@ -430,7 +514,12 @@ class LLMAgent:
         self, user_message: str, history: list[dict],
         user_profile: dict | None = None,
     ) -> list[LLMMessage]:
-        system_prompt = build_system_prompt(self._max_followups, followup_style(), slot_buttons_enabled())
+        system_prompt = build_system_prompt(
+            self._max_followups,
+            followup_style(),
+            slot_buttons_enabled(),
+            sufficiency=triage_sufficiency_mode() != "off",
+        )
         if user_profile and user_profile.get("medical_chat_opt_in"):
             medical_block = build_medical_context_block(
                 allergies=user_profile.get("allergies"),
@@ -478,11 +567,15 @@ class LLMAgent:
     ) -> dict:
         ctx = ctx or _TurnContext(conversation_id=None, capped=False)
         force_tool = TRIAGE_RESPONSE.name if force else None
+        tools = [*ALL_TOOLS, ASK_SLOT] if slot_buttons_enabled() else ALL_TOOLS
+        sufficiency_on = triage_sufficiency_mode() != "off"
+        if sufficiency_on and force_tool is None:
+            tools = [*tools, REPORT_FACTS]
 
         resp = await self._chat(
             ctx,
             messages=messages,
-            tools=[*ALL_TOOLS, ASK_SLOT] if slot_buttons_enabled() else ALL_TOOLS,
+            tools=tools,
             temperature=self._temperature,
             stop=self._stop_sequences,
             force_tool=force_tool,
@@ -491,8 +584,14 @@ class LLMAgent:
         # Tool call list is the authoritative signal — not finish_reason.
         # Groq Llama models may return both text content and tool_calls simultaneously;
         # when tool_calls is non-empty the tool call takes absolute precedence.
-        if resp.tool_calls:
-            for tool_call in resp.tool_calls:
+        # report_facts is an internal bookkeeping side channel: capture it on ctx and ignore it below
+        # so it never alters turn routing or trips unexpected_tool_call.
+        if resp.tool_calls and sufficiency_on:
+            ctx.report_args = _parse_report_args(resp.tool_calls)
+        # With the flag off report_facts is not offered, so a stray call stays an unexpected tool call.
+        tool_calls = [c for c in (resp.tool_calls or []) if not (sufficiency_on and c.get("name") == REPORT_FACTS.name)]
+        if tool_calls:
+            for tool_call in tool_calls:
                 if tool_call["name"] == TRIAGE_RESPONSE.name:
 
                     args = json.loads(tool_call["arguments"])
@@ -518,14 +617,14 @@ class LLMAgent:
                         return _followup(resp.content or "Could you tell me more about your symptoms?", ctx)
 
                     return await self._handle_triage(tool_call, messages, lat, lng, user_turns, ctx)
-            if not any(c["name"] == ASK_SLOT.name for c in resp.tool_calls):
+            if not any(c["name"] == ASK_SLOT.name for c in tool_calls):
                 logger.warning("unexpected_tool_call")
                 return _followup("I need a bit more information. Can you describe your symptoms?", ctx)
 
         # No triage_response in this turn (either an ask_slot call or no tool call): follow-up.
         # With the flag off any ask_slot call is ignored and the text goes out as a typed question.
         text, question, source = (
-            _slot_turn(resp.content, resp.tool_calls or []) if slot_buttons_enabled() else (resp.content, None, None)
+            _slot_turn(resp.content, tool_calls) if slot_buttons_enabled() else (resp.content, None, None)
         )
         if question is not None:
             logger.info("slot_question", extra={"slot_type": question["slot_type"], "slot_source": source})
