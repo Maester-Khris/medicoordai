@@ -2,6 +2,7 @@ import re
 from typing import Literal
 
 from graph.base import GraphContext
+from services.triage_state import UNIVERSAL_QUESTIONS
 
 _TAG = re.compile(r"</?[A-Za-z_][^<>]*>")  # a tag opens with a letter, so "SBP < 90" and "pH <7.2" are left alone
 _LINE_BREAKS = re.compile(r"\s*[\r\n]+\s*")
@@ -98,18 +99,41 @@ for any other kind of question.
 """
 
 
+# The stop rule trusts only quotes that appear in the patient's own text, so the
+# model must quote the patient verbatim rather than paraphrase.
+_SUFFICIENCY_TEMPLATE = (
+    "\n## Safety Checklist\n"
+    "Call report_facts on every turn with cumulative facts and one verbatim patient quote "
+    "per fact (quote the patient's exact words, do not paraphrase). "
+    'Set complaint_code from the complaint codes you have been given (or "" if none). '
+    "Ask a follow-up only about an item that is not yet covered, naming it in asking "
+    '(or "" when not asking). '
+    "An item the patient has not clearly answered is not covered.\n"
+    "{universal_items}\n"
+)
+_SUFFICIENCY_BLOCK = _SUFFICIENCY_TEMPLATE.format(
+    universal_items="\n".join(
+        f"- u:{category}: {question}" for category, question in UNIVERSAL_QUESTIONS.items()
+    )
+)
+
+
 def build_system_prompt(
     max_followups: int = 4,
     style: Literal["legacy", "natural"] = "legacy",
     slot_buttons: bool = False,
+    sufficiency: bool = False,
 ) -> str:
     text = TRIAGE_SYSTEM_PROMPT.format(max_followups=max_followups)
-    if style != "natural":
-        return text
-    style_block = _NATURAL_STYLE.replace(
-        "When you have enough information", (_SLOT_BUTTONS_STYLE if slot_buttons else "") + "When you have enough information"
-    )
-    return text.replace(_LEGACY_FIRST_TURN, _NATURAL_FIRST_TURN).replace(_LEGACY_STYLE, style_block)
+    if style == "natural":
+        style_block = _NATURAL_STYLE.replace(
+            "When you have enough information",
+            (_SLOT_BUTTONS_STYLE if slot_buttons else "") + "When you have enough information",
+        )
+        text = text.replace(_LEGACY_FIRST_TURN, _NATURAL_FIRST_TURN).replace(_LEGACY_STYLE, style_block)
+    if sufficiency:
+        text += _SUFFICIENCY_BLOCK
+    return text
 
 
 def _sanitise_patient_field(value: str) -> str:

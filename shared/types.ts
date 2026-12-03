@@ -150,6 +150,14 @@ export interface ChatMessageResponse {
   triage:            TriageResult | null
   question:          AnswerQuestion | null
   summary:           SituationSummary | null
+  sufficiency?:      SufficiencyDebug | null
+}
+
+export interface SufficiencyDebug {
+  covered: boolean
+  missing: string[]
+  asking: string | null
+  replaced_question: boolean
 }
 
 // ── Profile ────────────────────────────────────────────────────────────────
