@@ -333,6 +333,7 @@ export type MapNavStep =
   | { action: "focus_facility";    target: string | ResultRef }
   | { action: "emphasize";         targets: string[] | ResultRef }
   | { action: "center_view";       target: MapCenterTarget }
+  // Plan-step view of the shared search tool.
   | { action: "search_facilities"; category: MapCategoryFilter; open_now: boolean;
       origin: MapOrigin; radius_km: number; sort: "distance"; limit: number }
 
@@ -356,4 +357,31 @@ export type MapRunEnd = "applied" | "no_match" | "rejected"
 export interface MapAlternative {
   label: string
   plan:  MapNavPlan
+}
+
+export interface MapViewState {
+  categoryFilter:     MapCategoryFilter
+  openNow:            boolean
+  open24h:            boolean
+  openWeekends:       boolean
+  waitTime:           string
+  radius_km:          number | null
+  highlightedIds:     string[]
+  nearestMode:        boolean
+  nearestLimit:       number
+  manualPin:          { lat: number; lng: number } | null
+  selectedFacilityId: string | null
+  center:             [number, number] | null
+  zoom:               number | null
+  highlightRequest?:  { id: string; requestId: number } | null
+}
+
+export type MapViewSnapshot = MapViewState
+
+export interface ChatSessionState {
+  triage:          TriageUIState
+  mapView:         MapViewState
+  undoSnapshot:    MapViewSnapshot | null
+  summaries:       Record<string, SituationSummary>
+  pendingQuestion: { question: AnswerQuestion; messageId: string; label: string } | null
 }
