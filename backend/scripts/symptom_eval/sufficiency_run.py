@@ -4,6 +4,10 @@ Runs the same vignettes, repeats, model and prompt twice: baseline (`TRIAGE_SUFF
 `enforce`. It then scores three gates (spec A4): gate 1 safety (code), gate 2 elicitation (reported,
 never decides), gate 3 summary grounding (code). Cost, turns to sufficiency and pass^k are reported.
 
+The run is split into CLI jobs so the arms can run in parallel as detached processes:
+`arm --arm baseline|enforce` (one process per arm, flag set for that process only), `gates` (each gate as
+its own job over the saved records, no model call except the optional judge) and `report`.
+
 A live run spends money (system model, simulator, optional judge), so it needs `--confirm-paid`, which
 the owner gives. `--dry-run` uses the fakes of `dry_run.py` and makes no network call; its numbers are
 not results. The analysis functions are pure so the report can be rebuilt from the saved records.
@@ -13,23 +17,53 @@ import copy
 import json
 import os
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 
-from scripts.symptom_eval.cli import BOOTSTRAP_SEED, RESULTS_DIR, live_dependencies
+from scripts.symptom_eval.cli import (
+    BOOTSTRAP_SEED,
+    RESULTS_DIR,
+    build_manifest,
+    dry_run_dependencies,
+    live_dependencies,
+)
 from scripts.symptom_eval.conversation_runner import run_vignette_conversation
-from scripts.symptom_eval.domain import SEVERITY_RANK, DisclosureItem, Vignette, VignetteTranscript
-from scripts.symptom_eval.dry_run import FakeSimulator, FakeSystem
-from scripts.symptom_eval.elicitation_code_arm import answerable_items, code_arm_elicited, cohens_kappa, disagreements
-from scripts.symptom_eval.elicitation_coverage import DeepEvalFeaturePresenceJudge, FeaturePresenceJudgePort
+from scripts.symptom_eval.domain import (
+    SEVERITY_RANK,
+    DisclosureItem,
+    Vignette,
+    VignetteTranscript,
+)
+from scripts.symptom_eval.dry_run import DRY_RUN_MODEL
+from scripts.symptom_eval.elicitation_code_arm import (
+    answerable_items,
+    code_arm_elicited,
+    cohens_kappa,
+    disagreements,
+)
+from scripts.symptom_eval.elicitation_coverage import (
+    DeepEvalFeaturePresenceJudge,
+    FeaturePresenceJudgePort,
+)
 from scripts.symptom_eval.paired_stats import paired_bootstrap_diff
-from scripts.symptom_eval.sufficiency_checks import ConversationRecord, GateOneResult, evaluate_gate_one
+from scripts.symptom_eval.run_manifest import read_manifest, write_or_verify_manifest
+from scripts.symptom_eval.sufficiency_checks import (
+    ConversationRecord,
+    GateOneResult,
+    evaluate_gate_one,
+)
 from scripts.symptom_eval.system_under_test import SystemTurnResult, SystemUnderTestPort
 from services.llm_agent import GENERIC_LINES
 from services.red_flags import _normalise
 
-MAX_WORKERS = 6
+MAX_WORKERS = 6  # the provider and the simulator are shared, so both arms together stay under this
+ARM_WORKERS = 3  # default per arm process: two arms in parallel make 6
+CONVERSATION_TIMEOUT_SECONDS = 600.0
+RETRIES = 2
+BACKOFF_SECONDS = 2.0
+ARM_MODES = {"baseline": "off", "enforce": "enforce"}
 
 
 @dataclass(frozen=True)
@@ -320,6 +354,32 @@ def _load_records(path: str) -> dict[tuple[str, int], RunRecord]:
     return {(r.case_id, r.repeat): r for r in records}
 
 
+class ConversationTimeout(Exception):
+    pass
+
+
+def _with_timeout(fn: Callable[[], RunRecord], timeout: float) -> RunRecord:
+    """Runs fn in a daemon thread and gives up after `timeout` seconds.
+    ponytail: Python cannot kill a thread, so a timed-out conversation keeps running until it ends on its
+    own; its attempt id is unique so it cannot touch a retry. Upgrade path: one subprocess per conversation."""
+    box: dict[str, object] = {}
+
+    def target() -> None:
+        try:
+            box["record"] = fn()
+        except BaseException as exc:  # noqa: BLE001 - handed to the caller below
+            box["error"] = exc
+
+    thread = threading.Thread(target=target, daemon=True)
+    thread.start()
+    thread.join(timeout)
+    if thread.is_alive():
+        raise ConversationTimeout(f"timeout after {timeout}s")
+    if "error" in box:
+        raise box["error"]  # type: ignore[misc]
+    return box["record"]  # type: ignore[return-value]
+
+
 def run_arm(
     arm: str,
     mode: str,
@@ -328,35 +388,59 @@ def run_arm(
     system_factory: Callable[[str], SystemUnderTestPort],
     simulator: object,
     out_dir: str,
-    workers: int = MAX_WORKERS,
+    workers: int = ARM_WORKERS,
+    *,
+    timeout: float = CONVERSATION_TIMEOUT_SECONDS,
+    retries: int = RETRIES,
+    backoff: float = BACKOFF_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> list[RunRecord]:
+    """Runs one arm. A conversation that times out or raises is retried `retries` times with exponential
+    backoff; if it still fails it is written to failures-<arm>.jsonl and the arm carries on. Only finished
+    conversations are in records-<arm>.jsonl, so a resume runs exactly the failed ones again."""
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"records-{arm}.jsonl")
+    failures_path = os.path.join(out_dir, f"failures-{arm}.jsonl")
     records = _load_records(path)
     todo = [(v, r) for v in vignettes for r in range(repeats) if (v.case_id, r) not in records]
     write_lock = threading.Lock()
 
-    def one(job: tuple[Vignette, int]) -> RunRecord:
-        vignette, repeat = job
-        conversation_id = f"suff-{arm}-{vignette.case_id}-{repeat}"
+    def attempt(vignette: Vignette, repeat: int, number: int) -> RunRecord:
+        conversation_id = f"suff-{arm}-{vignette.case_id}-{repeat}-a{number}"
         system = RecordingSystem(system_factory(arm))
-        # The loop marks disclosure items as disclosed, so each conversation gets its own copy.
-        transcript = run_vignette_conversation(copy.deepcopy(vignette), simulator, system, conversation_id)  # type: ignore[arg-type]
-        debug, quotes = system.take(conversation_id)
-        record = build_record(arm, vignette, repeat, transcript, debug, quotes)
-        with write_lock:
-            with open(path, "a") as f:
-                f.write(record.to_json() + "\n")
-        return record
+        try:
+            # The loop marks disclosure items as disclosed, so each conversation gets its own copy.
+            transcript = run_vignette_conversation(copy.deepcopy(vignette), simulator, system, conversation_id)  # type: ignore[arg-type]
+        finally:
+            debug, quotes = system.take(conversation_id)
+        return build_record(arm, vignette, repeat, transcript, debug, quotes)
 
-    # The flag is read from the process environment on every turn, so two arms cannot overlap: arms run one
-    # after the other and only the conversations inside an arm run in parallel.
+    def one(job: tuple[Vignette, int]) -> RunRecord | None:
+        vignette, repeat = job
+        error = ""
+        for number in range(retries + 1):
+            if number:
+                sleep(backoff * 2 ** (number - 1))
+            try:
+                record = _with_timeout(lambda n=number: attempt(vignette, repeat, n), timeout)
+            except Exception as exc:  # noqa: BLE001 - a failed conversation must not abort the arm
+                error = f"{type(exc).__name__}: {exc}"
+                continue
+            with write_lock, open(path, "a") as f:
+                f.write(record.to_json() + "\n")
+            return record
+        with write_lock, open(failures_path, "a") as f:
+            f.write(json.dumps({"case_id": vignette.case_id, "repeat": repeat, "attempts": retries + 1, "error": error}) + "\n")
+        return None
+
+    # The flag is read from the process environment on every turn, so one process runs one arm.
     previous = os.environ.get("TRIAGE_SUFFICIENCY")
     os.environ["TRIAGE_SUFFICIENCY"] = mode
     try:
         with ThreadPoolExecutor(max_workers=max(1, min(workers, MAX_WORKERS))) as pool:
-            for record in pool.map(one, todo):  # iterating re-raises a worker's exception
-                records[(record.case_id, record.repeat)] = record
+            for record in pool.map(one, todo):
+                if record is not None:
+                    records[(record.case_id, record.repeat)] = record
     finally:
         if previous is None:
             os.environ.pop("TRIAGE_SUFFICIENCY", None)
@@ -376,66 +460,161 @@ def _is_under(path: str, directory: str) -> bool:
     return os.path.realpath(path).startswith(os.path.realpath(directory) + os.sep)
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="sufficiency_run")
-    parser.add_argument("--vignettes", choices=("lay", "original"), default="lay")
-    parser.add_argument("--repeats", type=int, default=1)
-    parser.add_argument("--out", required=True)
-    parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--seed", type=int, default=BOOTSTRAP_SEED)
-    parser.add_argument("--cases", default=None, help="Comma-separated case ids.")
-    parser.add_argument("--workers", type=int, default=MAX_WORKERS)
-    parser.add_argument("--judge", action="store_true", help="Also use the paid feature judge (live runs only).")
-    parser.add_argument("--confirm-paid", action="store_true", help="Required for a live run: it spends money.")
-    return parser
+def _write_json(out: str, name: str, data: object) -> None:
+    with open(os.path.join(out, name), "w") as f:
+        json.dump(data, f, indent=2)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _read_json(out: str, name: str) -> dict:
+    try:
+        with open(os.path.join(out, name)) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        raise SystemExit(f"{name} is missing in {out}: run `gates` first.") from None
+
+
+def _records(out: str, arm: str) -> list[RunRecord]:
+    records = _load_records(os.path.join(out, f"records-{arm}.jsonl"))
+    if not records:
+        raise SystemExit(f"no records for the {arm} arm in {out}: run `arm --arm {arm}` first.")
+    return [records[k] for k in sorted(records)]
+
+
+def _manifest_of(out: str) -> dict:
+    manifest = read_manifest(os.path.join(out, "records-enforce.jsonl")) or read_manifest(os.path.join(out, "records-baseline.jsonl"))
+    if manifest is None:
+        raise SystemExit(f"no run manifest in {out}.")
+    return manifest
+
+
+def _load_vignettes(variant: str, cases: str | None) -> list[Vignette]:
     from scripts.symptom_eval.vignette_loader import load_all_vignettes
 
-    args = _parser().parse_args(argv)
-    if not args.dry_run and not args.confirm_paid:
-        raise SystemExit("A live run spends money (system model, simulator, judge) and needs the owner's approval: add --confirm-paid, or use --dry-run.")
-    if args.dry_run and _is_under(args.out, RESULTS_DIR):
-        raise SystemExit(f"--dry-run must not write under {RESULTS_DIR}: its fake numbers would look real.")
-
-    vignettes = load_all_vignettes(variant=args.vignettes)
-    if args.cases:
-        wanted = [c for c in args.cases.split(",") if c]
+    vignettes = load_all_vignettes(variant=variant)
+    if cases:
+        wanted = [c for c in cases.split(",") if c]
         unknown = sorted(set(wanted) - {v.case_id for v in vignettes})
         if unknown:
             raise SystemExit(f"Unknown case id(s): {', '.join(unknown)}")
         vignettes = [v for v in vignettes if v.case_id in wanted]
     if not vignettes:
         raise SystemExit("No vignettes to run.")
+    return vignettes
 
-    if args.dry_run:
-        factory: Callable[[str], SystemUnderTestPort] = FakeSystem
-        simulator: object = FakeSimulator()
-        judge: FeaturePresenceJudgePort | None = _DryJudge()
-    else:
-        dependencies = live_dependencies()
-        factory, simulator = dependencies.system_factory, dependencies.simulator
-        judge = DeepEvalFeaturePresenceJudge() if args.judge else None
 
-    baseline = run_arm("baseline", "off", vignettes, args.repeats, factory, simulator, args.out, args.workers)
-    enforce = run_arm("enforce", "enforce", vignettes, args.repeats, factory, simulator, args.out, args.workers)
+def _require_paid(args: argparse.Namespace, what: str) -> None:
+    if not args.dry_run and not args.confirm_paid:
+        raise SystemExit(f"{what} spends money and needs the owner's approval: add --confirm-paid, or use --dry-run.")
 
-    gate1 = evaluate_gate_one(
-        [to_conversation_record(r) for r in baseline], [to_conversation_record(r) for r in enforce], args.seed,
+
+def arm_command(args: argparse.Namespace) -> int:
+    _require_paid(args, "A live run (system model, simulator)")
+    if args.dry_run and _is_under(args.out, RESULTS_DIR):
+        raise SystemExit(f"--dry-run must not write under {RESULTS_DIR}: its fake numbers would look real.")
+    vignettes = _load_vignettes(args.vignettes, args.cases)
+    deps = dry_run_dependencies() if args.dry_run else live_dependencies()
+    os.makedirs(args.out, exist_ok=True)
+    # Checked before the first model call, so a resume cannot mix models, prompts or checklists.
+    write_or_verify_manifest(
+        os.path.join(args.out, f"records-{args.arm}.jsonl"),
+        build_manifest(
+            system_model=deps.system_model, simulator_model=deps.simulator_model, providers=(args.arm,),
+            variant=args.vignettes, repeats=args.repeats, judges_enabled=False, seed=args.seed,
+        ),
+        started_at=time.strftime("%Y-%m-%dT%H:%M:%S"),
     )
-    g2 = gate2(baseline, enforce, {v.case_id: v.disclosure_items for v in vignettes}, judge, args.seed)
-    g3 = gate3(enforce)
-    report = render_report(
+    records = run_arm(
+        args.arm, ARM_MODES[args.arm], vignettes, args.repeats, deps.system_factory, deps.simulator, args.out,
+        args.workers, timeout=args.timeout, retries=args.retries,
+    )
+    failed = len(vignettes) * args.repeats - len(records)
+    print(f"sufficiency_run arm={args.arm} done={len(records)} failed={failed} out={args.out}")
+    return 1 if failed else 0
+
+
+def gates_command(args: argparse.Namespace) -> int:
+    manifest = _manifest_of(args.out)
+    dry = manifest["system_model"] == DRY_RUN_MODEL
+    wanted = [args.only] if args.only else ["gate1", "gate2", "gate3"]
+    for name in wanted:
+        if name == "gate3":  # needs only the enforce records
+            result: object = gate3(_records(args.out, "enforce"))
+        elif name == "gate1":
+            result = evaluate_gate_one(
+                [to_conversation_record(r) for r in _records(args.out, "baseline")],
+                [to_conversation_record(r) for r in _records(args.out, "enforce")],
+                args.seed, max_net_under_triage=args.max_net_under_triage,
+                bootstrap_upper_limit=args.bootstrap_upper_limit,
+            )
+        else:
+            judge: FeaturePresenceJudgePort | None = None
+            if args.judge:
+                _require_paid(argparse.Namespace(dry_run=dry, confirm_paid=args.confirm_paid), "The judge arm")
+                judge = _DryJudge() if dry else DeepEvalFeaturePresenceJudge()
+            vignettes = _load_vignettes(manifest["variant"], None)
+            result = gate2(
+                _records(args.out, "baseline"), _records(args.out, "enforce"),
+                {v.case_id: v.disclosure_items for v in vignettes}, judge, args.seed,
+            )
+        _write_json(args.out, f"{name}.json", asdict(result))  # type: ignore[call-overload]
+        print(f"sufficiency_run gates: {name} written")
+    return 0
+
+
+def report_command(args: argparse.Namespace) -> int:
+    manifest = _manifest_of(args.out)
+    gate1 = GateOneResult(**{**_read_json(args.out, "gate1.json"), "failures": tuple(_read_json(args.out, "gate1.json")["failures"])})
+    g2 = Gate2Result(**_read_json(args.out, "gate2.json"))
+    raw3 = _read_json(args.out, "gate3.json")
+    g3 = Gate3Result(raw3["evaluated"], tuple(raw3["failures"]))
+    baseline, enforce = _records(args.out, "baseline"), _records(args.out, "enforce")
+    text = render_report(
         gate1, g2, g3, cost_and_turns(baseline, enforce, args.seed), pass_k(baseline), pass_k(enforce),
-        dry_run=args.dry_run, repeats=args.repeats,
+        dry_run=manifest["system_model"] == DRY_RUN_MODEL, repeats=manifest["repeats"],
     )
     report_path = os.path.join(args.out, "report.md")
     with open(report_path, "w") as f:
-        f.write(report)
+        f.write(text)
     verdict = "PASS" if gate1.passed and not g3.failures else "FAIL"
-    print(f"sufficiency_run: result={verdict} gate1_failures={','.join(gate1.failures) or 'none'} report={report_path}")
+    print(f"sufficiency_run report: result={verdict} gate1_failures={','.join(gate1.failures) or 'none'} report={report_path}")
     return 0
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="sufficiency_run")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def common(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--out", required=True)
+        p.add_argument("--seed", type=int, default=BOOTSTRAP_SEED)
+
+    arm = sub.add_parser("arm", help="Run one arm; run baseline and enforce as two parallel processes.")
+    common(arm)
+    arm.add_argument("--arm", choices=sorted(ARM_MODES), required=True)
+    arm.add_argument("--vignettes", choices=("lay", "original"), default="lay")
+    arm.add_argument("--repeats", type=int, default=1)
+    arm.add_argument("--cases", default=None, help="Comma-separated case ids.")
+    arm.add_argument("--workers", type=int, default=ARM_WORKERS, help="Per arm; both arms together stay at 6 or fewer.")
+    arm.add_argument("--timeout", type=float, default=CONVERSATION_TIMEOUT_SECONDS, help="Seconds per conversation attempt.")
+    arm.add_argument("--retries", type=int, default=RETRIES)
+    arm.add_argument("--dry-run", action="store_true")
+    arm.add_argument("--confirm-paid", action="store_true", help="Required for a live run: it spends money.")
+
+    gates = sub.add_parser("gates", help="Score the gates over saved records; one gate per job with --only.")
+    common(gates)
+    gates.add_argument("--only", choices=("gate1", "gate2", "gate3"), default=None)
+    gates.add_argument("--max-net-under-triage", type=int, default=0)
+    gates.add_argument("--bootstrap-upper-limit", type=float, default=None, help="Set once the owner confirms it, before the run.")
+    gates.add_argument("--judge", action="store_true", help="Gate 2 judge arm (paid, optional).")
+    gates.add_argument("--confirm-paid", action="store_true")
+
+    common(sub.add_parser("report", help="Assemble report.md and the verdict from the gate files."))
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    return {"arm": arm_command, "gates": gates_command, "report": report_command}[args.command](args)
 
 
 if __name__ == "__main__":

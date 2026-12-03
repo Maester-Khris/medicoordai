@@ -1,3 +1,4 @@
+import json
 import os
 import socket
 import sys
@@ -7,8 +8,14 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../.."))
 
-from scripts.symptom_eval.domain import ConversationTurn, DisclosureItem, Vignette, VignetteTranscript
-from scripts.symptom_eval.dry_run import FakeSimulator, FakeSystem
+from scripts.symptom_eval.domain import (
+    ConversationTurn,
+    DisclosureItem,
+    Vignette,
+    VignetteTranscript,
+)
+from scripts.symptom_eval.dry_run import FakeSimulator
+from scripts.symptom_eval.run_manifest import ManifestMismatch, UnmanifestedCheckpoint
 from scripts.symptom_eval.sufficiency_checks import GateOneResult
 from scripts.symptom_eval.sufficiency_run import (
     RunRecord,
@@ -157,22 +164,117 @@ def test_run_arm_resumes_from_its_records_file(tmp_path, monkeypatch) -> None:
     assert os.environ.get("TRIAGE_SUFFICIENCY") is None  # the arm's flag is restored
 
 
-def test_dry_run_writes_report_with_all_three_gates_and_no_network(tmp_path, monkeypatch, capsys) -> None:
+class _Flaky:
+    """Fails the first `fail_times` turns of one case, then answers like _CountingSystem."""
+
+    def __init__(self, bad_case_prefix: str, fail_times: int) -> None:
+        self.bad, self.left = bad_case_prefix, fail_times
+
+    def respond(self, patient_message: str, history: list[dict], conversation_id: str) -> SystemTurnResult:
+        if self.bad in conversation_id and self.left > 0:
+            self.left -= 1
+            raise RuntimeError("provider 500")
+        return _CountingSystem().respond(patient_message, history, conversation_id)
+
+
+def _two():
+    return load_all_vignettes(variant="lay")[:2]
+
+
+def test_run_arm_retries_a_failed_conversation_then_succeeds(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("TRIAGE_SUFFICIENCY", raising=False)
+    v = _two()
+    sleeps: list[float] = []
+    flaky = _Flaky(v[0].case_id, fail_times=2)
+    records = run_arm("enforce", "enforce", v, 1, lambda _: flaky, FakeSimulator(), str(tmp_path),
+                      workers=1, retries=2, backoff=1.0, sleep=sleeps.append)
+    assert len(records) == 2 and not (tmp_path / "failures-enforce.jsonl").exists()
+    assert sleeps == [1.0, 2.0]  # exponential backoff between the three attempts
+
+
+def test_run_arm_records_a_failure_and_finishes_the_other_conversations(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("TRIAGE_SUFFICIENCY", raising=False)
+    v = _two()
+    broken = _Flaky(v[0].case_id, fail_times=99)
+    records = run_arm("enforce", "enforce", v, 1, lambda _: broken, FakeSimulator(), str(tmp_path),
+                      workers=1, retries=1, backoff=0.0, sleep=lambda _: None)
+    assert [r.case_id for r in records] == [v[1].case_id]
+    failure = json.loads((tmp_path / "failures-enforce.jsonl").read_text())
+    assert (failure["case_id"], failure["repeat"], failure["attempts"]) == (v[0].case_id, 0, 2)
+    assert "provider 500" in failure["error"]
+    # A resume runs only the failed conversation.
+    healthy = _Flaky("never", 0)
+    again = run_arm("enforce", "enforce", v, 1, lambda _: healthy, FakeSimulator(), str(tmp_path), workers=1)
+    assert len(again) == 2
+
+
+def test_run_arm_times_a_conversation_out(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("TRIAGE_SUFFICIENCY", raising=False)
+    release = threading.Event()
+
+    class Hangs:
+        def respond(self, *args, **kwargs):
+            release.wait(5)
+            raise RuntimeError("released")
+
+    try:
+        records = run_arm("enforce", "enforce", _two()[:1], 1, lambda _: Hangs(), FakeSimulator(), str(tmp_path),
+                          workers=1, timeout=0.2, retries=0, sleep=lambda _: None)
+    finally:
+        release.set()
+    assert records == []
+    assert "timeout" in json.loads((tmp_path / "failures-enforce.jsonl").read_text())["error"]
+
+
+def _dry_arm(out, arm: str, *extra: str) -> int:
+    ids = ",".join(v.case_id for v in _two())
+    return main(["arm", "--arm", arm, "--out", str(out), "--dry-run", "--cases", ids, *extra])
+
+
+def test_arm_resume_with_another_configuration_is_refused(tmp_path) -> None:
+    assert _dry_arm(tmp_path, "baseline", "--repeats", "1") == 0
+    assert (tmp_path / "records-baseline.jsonl.manifest.json").exists()
+    with pytest.raises(ManifestMismatch):
+        _dry_arm(tmp_path, "baseline", "--repeats", "2")
+
+
+def test_arm_refuses_records_that_have_no_manifest(tmp_path) -> None:
+    (tmp_path / "records-enforce.jsonl").write_text(rec().to_json() + "\n")
+    with pytest.raises(UnmanifestedCheckpoint):
+        _dry_arm(tmp_path, "enforce")
+
+
+def test_jobs_arm_gates_report_write_a_dry_report_without_network(tmp_path, monkeypatch, capsys) -> None:
     def no_network(*args, **kwargs):
         raise AssertionError("network access in a dry run")
 
     monkeypatch.setattr(socket.socket, "connect", no_network)
-    ids = [v.case_id for v in load_all_vignettes(variant="lay")[:2]]
-    code = main(["--vignettes", "lay", "--repeats", "1", "--out", str(tmp_path), "--dry-run", "--cases", ",".join(ids)])
-    assert code == 0
+    assert _dry_arm(tmp_path, "baseline") == 0 and _dry_arm(tmp_path, "enforce") == 0
+    assert main(["gates", "--out", str(tmp_path), "--only", "gate3"]) == 0
+    assert (tmp_path / "gate3.json").exists() and not (tmp_path / "gate1.json").exists()
+    for name in ("gate1", "gate2"):
+        assert main(["gates", "--out", str(tmp_path), "--only", name]) == 0
+    assert main(["report", "--out", str(tmp_path)]) == 0
     report = (tmp_path / "report.md").read_text()
     for heading in ("## Gate 1", "## Gate 2", "## Gate 3", "## Cost and turns"):
         assert heading in report
-    assert "Cost per conversation" in report and report.startswith("DRY RUN")
-    assert "sufficiency_run:" in capsys.readouterr().out
+    assert report.startswith("DRY RUN")
+    assert "sufficiency_run report:" in capsys.readouterr().out
 
 
-def test_a_live_run_is_refused_without_the_paid_confirmation(tmp_path) -> None:
+def test_gate3_job_needs_only_the_enforce_records(tmp_path) -> None:
+    assert _dry_arm(tmp_path, "enforce") == 0
+    assert main(["gates", "--out", str(tmp_path), "--only", "gate3"]) == 0
+    assert json.loads((tmp_path / "gate3.json").read_text())["evaluated"] is False
+
+
+def test_report_refuses_a_missing_gate(tmp_path) -> None:
+    assert _dry_arm(tmp_path, "baseline") == 0 and _dry_arm(tmp_path, "enforce") == 0
     with pytest.raises(SystemExit):
-        main(["--vignettes", "lay", "--repeats", "1", "--out", str(tmp_path)])
-    assert not (tmp_path / "report.md").exists()
+        main(["report", "--out", str(tmp_path)])
+
+
+def test_a_live_arm_is_refused_without_the_paid_confirmation(tmp_path) -> None:
+    with pytest.raises(SystemExit):
+        main(["arm", "--arm", "enforce", "--out", str(tmp_path)])
+    assert not (tmp_path / "records-enforce.jsonl").exists()
