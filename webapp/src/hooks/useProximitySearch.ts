@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import type { FacilityCategory, NearbyFacility, NearbyRequest, UserAnchor } from '../../../shared/types'
 import { PROXIMITY_OPTIONS } from '../components/map/config/proximity'
 
@@ -14,6 +14,9 @@ export function useProximitySearch(
   anchor:         UserAnchor,
   proximity:      string,
   categoryFilter: string,   // 'all' | 'hospital' | 'ambulatory' | 'residential'
+  // A radius that is not a preset (a map plan's 5 km): `proximity` is the preset that covers it, so the
+  // query still runs, and the results are cut to this distance here instead of skipping the query.
+  maxDistanceKm: number | null = null,
 ): UseProximitySearchResult {
   const [loaded, setLoaded] = useState<{ key: string; data: NearbyFacility[] }>({ key: '', data: [] })
   const radiusM = PROXIMITY_OPTIONS.find(opt => opt.value === proximity)?.radiusM
@@ -68,8 +71,12 @@ export function useProximitySearch(
   // categoryFilter: re-query when category chip changes so the DB pre-filters per category
 
   const current = loaded.key === requestKey
+  const results = useMemo(() => {
+    const data = current ? loaded.data : []
+    return maxDistanceKm === null ? data : data.filter(r => r.distance_m / 1000 <= maxDistanceKm)
+  }, [current, loaded.data, maxDistanceKm])
   return {
-    results: current ? loaded.data : [],
+    results,
     loading: radiusM !== undefined && (loading || !current),
     error,
   }

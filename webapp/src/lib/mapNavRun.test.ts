@@ -388,4 +388,17 @@ describe("mapNavRun", () => {
     expect(next.highlightedIds).toEqual([])
     expect(next.selectedFacilityId).toBeNull()
   })
+
+  it("set_proximity_and_clear_filters_leave_the_lookup_nearest_view", () => {
+    const nearest: MapViewState = { ...baseView(), nearestMode: true, radius_km: 10 }
+    const radius = runMapPlan(nearest, { steps: [{ action: "set_proximity", radius_km: 5 }] }, [], ORIGINS)
+    expect(radius.next.radius_km).toBe(5)
+    expect(radius.next.nearestMode).toBe(false)
+    const cleared = runMapPlan(nearest, { steps: [{ action: "clear_filters" }] }, [], ORIGINS)
+    expect(cleared.next.radius_km).toBeNull()
+    expect(cleared.next.nearestMode).toBe(false)
+    // A plan that does not touch the radius keeps the nearest view.
+    const category = runMapPlan(nearest, { steps: [{ action: "set_category", category: "hospital" }] }, [], ORIGINS)
+    expect(category.next.nearestMode).toBe(true)
+  })
 })

@@ -76,4 +76,24 @@ describe('useProximitySearch', () => {
     const init = fetchMock.mock.calls[0][1] as RequestInit
     expect(JSON.parse(init.body as string).category).toBe('hospital')
   })
+
+  it('custom_radius_filters_client_side_and_does_not_skip_the_query', async () => {
+    const at = (id: string, distance_m: number): NearbyFacility => ({ facility_id: id, distance_m, category: 'hospital' } as NearbyFacility)
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify([at('in', 3000), at('out', 8000)]), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    function RadiusProbe({ maxKm }: { maxKm: number | null }): null {
+      api = useProximitySearch(A, '10 km', 'all', maxKm)
+      return null
+    }
+    root = createRoot(document.createElement('div'))
+    await act(async () => root!.render(<RadiusProbe maxKm={5} />))
+    // 5 km is not a preset: the query still runs, at the preset that covers it, and the answer is cut by distance here.
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body)).radius_m).toBe(10000)
+    expect(api!.results.map(r => r.facility_id)).toEqual(['in'])
+    // Changing only the custom radius filters again without a new request.
+    await act(async () => root!.render(<RadiusProbe maxKm={null} />))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(api!.results.map(r => r.facility_id)).toEqual(['in', 'out'])
+  })
 })

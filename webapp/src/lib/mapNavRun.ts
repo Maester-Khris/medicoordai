@@ -107,6 +107,7 @@ export function runMapPlan(
         next.openWeekends = false
         next.waitTime = "all"
         next.radius_km = null
+        next.nearestMode = false
         next.highlightedIds = []
         next.selectedFacilityId = null
         next.highlightRequest = null
@@ -131,6 +132,7 @@ export function runMapPlan(
 
       case "set_proximity": {
         next.radius_km = step.radius_km
+        next.nearestMode = false // the nearest view widens its own radius; an explicit radius replaces it
         break
       }
 

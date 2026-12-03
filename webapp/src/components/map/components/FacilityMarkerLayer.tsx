@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import type { MutableRefObject, ReactNode } from 'react'
 import type { Facility, FacilityCandidate } from '../../../../../shared/types'
 import { getFacilityIcon, withCountBadge } from '../config/icons'
+import { withHighlightRing } from '../config/highlightRing'
 import { groupByLocation } from '../../../lib/groupByLocation'
 import { UnifiedFacilityPopup } from './UnifiedFacilityPopup'
 import { useMapContext } from '../context/MapContext'
@@ -18,6 +19,10 @@ interface FacilityMarkerLayerProps {
   openIds?:            ReadonlySet<string>
   /** Pixels covered at the top (controls) and bottom (sheet, buttons) that a popup must stay clear of. */
   popupPadding?:       { top: number; bottom: number }
+  /** Places a map plan emphasized: they get a ring. */
+  highlightedIds?:     ReadonlySet<string>
+  /** The place a map plan focused: stronger ring, drawn on top, its popup entry in bold. */
+  focusedId?:          string | null
 }
 
 // Several places in one popup scroll inside this height.
@@ -40,11 +45,12 @@ interface OpenableMarkerProps {
   /** Changes with the set of drawn places, when the map refits and the open popup must be brought back into view. */
   settleKey:     string
   popupPadding:  { top: number; bottom: number }
+  zIndexOffset:  number
   children:      ReactNode
 }
 
 // A marker whose popup opens on arrival. It behaves like any other popup afterwards: one open at a time.
-function OpenableMarker({ position, icon, eventHandlers, openOnMount, settleKey, popupPadding, children }: OpenableMarkerProps) {
+function OpenableMarker({ position, icon, eventHandlers, openOnMount, settleKey, popupPadding, zIndexOffset, children }: OpenableMarkerProps) {
   const markerRef = useRef<L.Marker>(null)
   // react-leaflet reads popup options only when the popup is created; the controls grow after that.
   const { top, bottom } = popupPadding
@@ -67,7 +73,7 @@ function OpenableMarker({ position, icon, eventHandlers, openOnMount, settleKey,
     return () => clearTimeout(timer)
   }, [openOnMount, settleKey])
   return (
-    <Marker ref={markerRef} position={position} icon={icon} eventHandlers={eventHandlers}>
+    <Marker ref={markerRef} position={position} icon={icon} eventHandlers={eventHandlers} zIndexOffset={zIndexOffset}>
       {children}
     </Marker>
   )
@@ -90,7 +96,7 @@ function groupIcon<T extends { category: string }>(group: T[], iconFor: (place: 
   return withCountBadge(iconFor(mixed ? { ...lead, category: 'mixed' } : lead), group.length)
 }
 
-export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pinnedIdRef, distanceMap, openIds, popupPadding = { top: 0, bottom: 0 } }: FacilityMarkerLayerProps) {
+export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pinnedIdRef, distanceMap, openIds, popupPadding = { top: 0, bottom: 0 }, highlightedIds, focusedId }: FacilityMarkerLayerProps) {
   const { activeTriage, recommendedId, isMobile } = useMapContext()
   // Pending hover closes by marker id, so returning to a marker keeps its popup open.
   const closing = useRef(new Map<string, () => void>())
@@ -169,35 +175,44 @@ export function FacilityMarkerLayer({ displayedFacilities, triageCandidates, pin
         const lead = group[0]
         const ids = group.map(f => f.id ?? f.name)
         const isOpen = ids.some(id => openIds?.has(id))
+        const focused = focusedId != null && ids.includes(focusedId)
+        const highlighted = !focused && ids.some(id => highlightedIds?.has(id))
+        const baseIcon = groupIcon(group, f => getFacilityIcon(f, null, false), lead)
         return (
           <OpenableMarker
             key={`${ids.join('+')}:${isOpen}`}
             position={[lead.lat, lead.lng]}
-            icon={groupIcon(group, f => getFacilityIcon(f, null, false), lead)}
+            icon={focused || highlighted ? withHighlightRing(baseIcon, focused ? 'focus' : 'highlight') : baseIcon}
             eventHandlers={facilityHandlers(ids)}
             openOnMount={isOpen}
             settleKey={settleKey}
             popupPadding={popupPadding}
+            zIndexOffset={focused ? 1000 : highlighted ? 500 : 0}
           >
             <Popup {...panProps} {...sizeProps(group.length)}>
               <GroupContent count={group.length}>
-                {group.map(facility => (
-                  <UnifiedFacilityPopup
-                    key={facility.id ?? facility.name}
-                    name={facility.name}
-                    category={facility.category}
-                    address={facility.address}
-                    lat={facility.lat}
-                    lng={facility.lng}
-                    sessionId={activeTriage.sessionId}
-                    phone={facility.phone}
-                    weekday_hours={facility.weekday_hours}
-                    wait_minutes={facility.wait_minutes}
-                    raw_wait={facility.raw_wait}
-                    predicted={facility.predicted}
-                    distanceKm={facility.id ? distanceMap?.get(facility.id) : undefined}
-                  />
-                ))}
+                {group.map(facility => {
+                  const entry = (
+                    <UnifiedFacilityPopup
+                      key={facility.id ?? facility.name}
+                      name={facility.name}
+                      category={facility.category}
+                      address={facility.address}
+                      lat={facility.lat}
+                      lng={facility.lng}
+                      sessionId={activeTriage.sessionId}
+                      phone={facility.phone}
+                      weekday_hours={facility.weekday_hours}
+                      wait_minutes={facility.wait_minutes}
+                      raw_wait={facility.raw_wait}
+                      predicted={facility.predicted}
+                      distanceKm={facility.id ? distanceMap?.get(facility.id) : undefined}
+                    />
+                  )
+                  return focusedId != null && facility.id === focusedId
+                    ? <div key={facility.id} data-focused="true" style={{ fontWeight: 700 }}>{entry}</div>
+                    : entry
+                })}
               </GroupContent>
             </Popup>
           </OpenableMarker>

@@ -4,10 +4,11 @@ import { act, createRef, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Facility } from '../../../../../shared/types'
 
-const H = vi.hoisted(() => ({ isMobile: false, popups: [] as Record<string, unknown>[], icons: [] as string[] }))
+const H = vi.hoisted(() => ({ isMobile: false, popups: [] as Record<string, unknown>[], icons: [] as string[], zOffsets: [] as number[] }))
 vi.mock('react-leaflet', () => ({
-  Marker: ({ children, icon }: { children: ReactNode; icon: { options: { html: string } } }) => {
+  Marker: ({ children, icon, zIndexOffset }: { children: ReactNode; icon: { options: { html: string } }; zIndexOffset?: number }) => {
     H.icons.push(icon.options.html)
+    H.zOffsets.push(zIndexOffset ?? 0)
     return <div data-testid="marker">{children}</div>
   },
   Popup: ({ children, ...props }: { children: ReactNode }) => { H.popups.push(props); return <div data-testid="popup">{children}</div> },
@@ -34,7 +35,7 @@ const mount = (facilities: Facility[], openIds = new Set(['a'])) => act(() => ro
     popupPadding={{ top: 180, bottom: 200 }} />))
 const markers = () => host.querySelectorAll('[data-testid=marker]')
 
-beforeEach(() => { H.popups = []; H.icons = []; host = document.createElement('div'); root = createRoot(host) })
+beforeEach(() => { H.popups = []; H.icons = []; H.zOffsets = []; host = document.createElement('div'); root = createRoot(host) })
 afterEach(() => act(() => root.unmount()))
 
 describe('popups', () => {
@@ -67,5 +68,36 @@ describe('places that share a location', () => {
   it('uses a neutral marker when the types differ', () => {
     mount([facility('a', 'ambulatory'), facility('b', 'residential')])
     expect(H.icons[0]).toContain('#94A3B8')
+  })
+})
+
+describe('highlight from a map plan', () => {
+  const mountRing = (facilities: Facility[], highlightedIds?: ReadonlySet<string>, focusedId?: string | null) => act(() => root.render(
+    <FacilityMarkerLayer displayedFacilities={facilities} triageCandidates={[]}
+      pinnedIdRef={createRef<string | null>() as never} highlightedIds={highlightedIds} focusedId={focusedId} />))
+
+  it('highlighted_ids_get_ring_and_focused_popup_is_bold', () => {
+    mountRing(
+      [facility('a', 'hospital'), facility('b', 'hospital', 43.7), facility('c', 'ambulatory', 43.8)],
+      new Set(['a', 'b']),
+      'b',
+    )
+    expect(H.icons[0]).toContain('data-highlight="true"')
+    expect(H.icons[1]).toContain('data-highlight="true"')
+    expect(H.icons[2]).not.toContain('data-highlight')
+    expect(H.icons[1]).toContain('data-focused="true"')
+    expect(H.icons[0]).not.toContain('data-focused')
+    expect(H.zOffsets[1]).toBeGreaterThan(H.zOffsets[0]) // the focused place is drawn on top
+    expect(H.zOffsets[1]).toBeGreaterThan(H.zOffsets[2])
+    const bold = markers()[1].querySelector('[data-focused="true"]')
+    expect(bold?.textContent).toContain('Place b')
+    expect(markers()[0].querySelector('[data-focused="true"]')).toBeNull()
+  })
+
+  it('draws no ring and no bold popup when nothing is highlighted or focused', () => {
+    mountRing([facility('a', 'hospital'), facility('b', 'ambulatory', 43.7)])
+    for (const html of H.icons) expect(html).not.toMatch(/data-highlight|data-focused/)
+    expect(host.querySelector('[data-focused="true"]')).toBeNull()
+    expect(H.zOffsets.every(z => z === 0)).toBe(true)
   })
 })

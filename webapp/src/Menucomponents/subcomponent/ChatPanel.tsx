@@ -50,6 +50,8 @@ interface ChatPanelProps {
   onSwitchConversation: () => void
   onCollapse?: () => void
   busyUntil: number | null
+  /** Text for the box from the map bar ("Open symptom chat"). Never sent: the visitor reads it and sends it. */
+  prefill?: { text: string; id: number } | null
 }
 
 const FALLBACK_STARTERS = [
@@ -85,6 +87,7 @@ export function ChatPanel({
   onSwitchConversation,
   onCollapse,
   busyUntil,
+  prefill = null,
 }: ChatPanelProps) {
   const config = useConfig()
   const isBusy = busyUntil !== null
@@ -95,6 +98,12 @@ export function ChatPanel({
   // Ephemeral per-turn summaries keyed by assistant message id; intentionally not persisted across reloads.
   const [summaries, setSummaries] = useState<Record<string, SituationSummary>>({})
   const [content, setContent] = useState("")
+  const prefillId = prefill?.id
+  useEffect(() => {
+    if (prefill) setContent(prefill.text)
+  // runs once per new prefill id, not on every render
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefillId])
   const [pastConversationsOpen, setPastConversationsOpen] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [progressStage, setProgressStage] = useState<ProgressStage>("idle")

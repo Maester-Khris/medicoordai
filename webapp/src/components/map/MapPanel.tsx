@@ -1,10 +1,10 @@
 import 'leaflet/dist/leaflet.css'
-import { memo, useEffect, useLayoutEffect, useState, useRef, useMemo } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useState, useRef, useMemo } from 'react'
 import L from 'leaflet'
 import { useLocation } from 'react-router-dom'
 import { MapContainer, TileLayer, Marker, Tooltip, Popup, CircleMarker } from 'react-leaflet'
 import { useMapEvents } from 'react-leaflet'
-import type { Facility, TravelModeKey, TriageUIState } from '../../../../shared/types'
+import type { Facility, MapViewState, TravelModeKey, TriageUIState } from '../../../../shared/types'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
 import { useConfig } from '../../hooks/useConfig'
 import { cnTowerPos, cartoTileUrl, INACTIVE_TRIAGE, buildTriageCandidates } from './config/constants'
@@ -16,7 +16,8 @@ import { useLookupShown } from '../../hooks/useLookupShown'
 import { useProximitySearch } from '../../hooks/useProximitySearch'
 import { useMap } from 'react-leaflet'
 import { type CategoryFilter, FILTER_OPTIONS } from './config/categories'
-import { PROXIMITY_OPTIONS } from './config/proximity'
+import { PROXIMITY_OPTIONS, coveringPreset, isCustomRadius, radiusKmForOption } from './config/proximity'
+import { defaultMapView } from '../../lib/mapView'
 import { MapProvider } from './context/MapContext'
 import { MapFitBounds } from './layers/MapFitBounds'
 import { MapSizeGuard } from './layers/MapSizeGuard'
@@ -50,6 +51,9 @@ interface MapPanelProps {
   lookupLabelOverride?: string | null
   /** Shown place IDs in distance order while the nearest view is on and loaded; null otherwise. */
   onNearestPlaces?: (ids: string[] | null) => void
+  /** Filters, highlight and viewport held by the parent (map navigation, chat-restore). Without it the panel keeps its own, as before. */
+  mapView?: MapViewState
+  onMapViewChange?: (view: MapViewState) => void
 }
 
 // Short labels for filter chips
@@ -61,7 +65,7 @@ const CHIP_LABEL: Record<CategoryFilter, string> = {
 }
 
 // memo: the mobile layout re-renders on every keystroke; without it every marker icon is rebuilt each time.
-export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, triage, verticalLegend = false, sizeVersion = 0, onClear, onModeChange, highlightRequest = null, bottomInset = 0, showLegend = true, lookupAnchorOverride, lookupLabelOverride, onNearestPlaces }: MapPanelProps) {
+export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, triage, verticalLegend = false, sizeVersion = 0, onClear, onModeChange, highlightRequest = null, bottomInset = 0, showLegend = true, lookupAnchorOverride, lookupLabelOverride, onNearestPlaces, mapView, onMapViewChange }: MapPanelProps) {
   const config = useConfig()
   const isMobile = useBreakpoint()
   const pinnedIdRef = useRef<string | null>(null)
@@ -70,29 +74,72 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
   const triageCandidates = buildTriageCandidates(activeTriage)
   const recommendedId = activeTriage.recommendedFacilityId
 
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all")
   const travelMode = activeTriage.travelMode
   const routeLoading = activeTriage.routeLoading
 
   const geo = useGeolocation()
 
-  const [openNow, setOpenNow] = useState(false)
-  const [waitTime, setWaitTime] = useState<string>('all')
   // Read once from the URL on arrival, or take the live override when the visitor updates their address from the rail.
   const [initialLookupAnchor] = useState(readLookupAnchor)
   const lookupAnchor = lookupAnchorOverride !== undefined ? lookupAnchorOverride : initialLookupAnchor
+
+  // Filters, highlight and viewport are one MapViewState: the parent's when it passes `mapView`, else the panel's own.
   // A pin from the lookup starts with a radius: that is what centres the map there and lists nearby care.
-  const [proximity, setProximity] = useState<string>(lookupAnchor ? LOOKUP_PROXIMITY : 'all')
-  const [open24h, setOpen24h] = useState(false)
-  const [openWeekends, setOpenWeekends] = useState(false)
+  const controlled = mapView !== undefined && onMapViewChange !== undefined
+  const [localView, setLocalView] = useState<MapViewState>(() => ({
+    ...defaultMapView(),
+    radius_km: lookupAnchor ? radiusKmForOption(LOOKUP_PROXIMITY) : null,
+    nearestMode: lookupAnchor !== null,
+  }))
+  const view = controlled ? mapView : localView
+  const viewRef = useRef(view)
+  viewRef.current = view
+  // Several edits in one handler build on each other until the parent renders the result.
+  const pendingRef = useRef<MapViewState | null>(null)
+  pendingRef.current = null
+  const patchView = useCallback((patch: Partial<MapViewState>) => {
+    if (controlled) {
+      const next = { ...(pendingRef.current ?? viewRef.current), ...patch }
+      pendingRef.current = next
+      onMapViewChange(next)
+    } else {
+      setLocalView(v => ({ ...v, ...patch }))
+    }
+  }, [controlled, onMapViewChange])
+
+  const categoryFilter = view.categoryFilter as CategoryFilter
+  const { openNow, open24h, openWeekends, waitTime, nearestMode, nearestLimit } = view
+  // A custom radius (a plan's 5 km) is queried at the preset that covers it and cut to its distance by the search hook.
+  const proximity = view.radius_km === null ? 'all' : coveringPreset(view.radius_km).value
+  const customRadiusKm = isCustomRadius(view.radius_km) ? view.radius_km : null
+  const setCategoryFilter = (value: CategoryFilter): void => patchView({ categoryFilter: value })
+  const setOpenNow = (value: boolean): void => patchView({ openNow: value })
+  const setOpen24h = (value: boolean): void => patchView({ open24h: value })
+  const setOpenWeekends = (value: boolean): void => patchView({ openWeekends: value })
+  const setWaitTime = (value: string): void => patchView({ waitTime: value })
+  const setNearestMode = (value: boolean): void => patchView({ nearestMode: value })
+  const setNearestLimit = (value: number): void => patchView({ nearestLimit: value })
+  const highlightedSet = useMemo(() => new Set(view.highlightedIds), [view.highlightedIds])
+  const activeHighlight = view.highlightRequest ?? highlightRequest
+
+  // A parent that does not know about a lookup arrival still opens on the nearest few places, as the panel does alone.
+  const lookupInitRef = useRef(false)
+  useEffect(() => {
+    if (lookupInitRef.current) return
+    lookupInitRef.current = true
+    const current = viewRef.current
+    if (controlled && lookupAnchor !== null && current.radius_km === null && !current.nearestMode) {
+      patchView({ radius_km: radiusKmForOption(LOOKUP_PROXIMITY), nearestMode: true })
+    }
+  // mount only
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const { anchor, manualPin, placePin, clearPin } = useAnchor(geo.coords, lookupAnchor)
   // Lookup arrivals open on the nearest few places (3 -> 5 -> 10); the visitor steps through them
   // with "Show more nearby", or leaves that view by changing the radius or placing their own pin.
   const routePinLabel = readPinLabel(useLocation().state)
   const lookupLabel = lookupLabelOverride !== undefined ? lookupLabelOverride : routePinLabel
-  const [nearestMode, setNearestMode] = useState(lookupAnchor !== null)
-  const [nearestLimit, setNearestLimit] = useState<number>(NEAREST_LIMIT)
   // Compared by identity: each address the visitor submits is a new object, so typing the same address
   // again still returns the map to the nearest view.
   const prevLookupAnchorRef = useRef<LookupAnchor | null>(lookupAnchor)
@@ -101,18 +148,16 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
     if (lookupAnchor !== null && lookupAnchor !== prevLookupAnchorRef.current) {
       prevLookupAnchorRef.current = lookupAnchor
       placePin(lookupAnchor.lat, lookupAnchor.lng)
-      setProximity(LOOKUP_PROXIMITY)
-      setNearestLimit(NEAREST_LIMIT)
-      setNearestMode(true)
+      patchView({ radius_km: radiusKmForOption(LOOKUP_PROXIMITY), nearestLimit: NEAREST_LIMIT, nearestMode: true })
     }
-  }, [lookupAnchor, placePin])
+  }, [lookupAnchor, placePin, patchView])
 
   const isLookupVisit = lookupAnchor !== null
   // Off while triage is active so nearest view never fights the triage result's own map fit.
   const wantNearest = nearestMode && !activeTriage.active
   // Always pass categoryFilter so the API's 50-row cap applies within the chosen type.
   const { results: proximityResults, loading: proximityLoading, error: proximityError } =
-    useProximitySearch(anchor, proximity, categoryFilter)
+    useProximitySearch(anchor, proximity, categoryFilter, customRadiusKm)
   const nearestOn = wantNearest && proximityError === null
   const limitReached = proximityResults.length >= NEARBY_LIMIT
   // The nearest view joins two fetches; until both settle there is nothing truthful to count or claim.
@@ -158,8 +203,8 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
   }, [])
 
   useEffect(() => {
-    if (activeTriage.active) setCategoryFilter("all")
-  }, [activeTriage.active])
+    if (activeTriage.active && viewRef.current.categoryFilter !== 'all') patchView({ categoryFilter: 'all' })
+  }, [activeTriage.active, patchView])
 
   const passesSubFilters = (f: Facility): boolean => {
     // Hours and wait-time filters always applied on the frontend (RPC has no hours column,
@@ -224,8 +269,8 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
   const showLimitNote = isLookupPin && !nearestOn && !proximityLoading && limitReached && proximity === LOOKUP_PROXIMITY
 
   const highlighted = useMemo(
-    () => facilities.find(f => f.id != null && f.id === highlightRequest?.id) ?? null,
-    [facilities, highlightRequest?.id],
+    () => facilities.find(f => f.id != null && f.id === activeHighlight?.id) ?? null,
+    [facilities, activeHighlight?.id],
   )
 
   const displayedFacilities = useMemo(() => {
@@ -268,7 +313,8 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
             zoomOffset={-1}
             detectRetina={true}
           />
-          <MapFitBounds />
+          <MapFitBounds keepView={view.center !== null} />
+          <MapViewCommands center={view.center} zoom={view.zoom} />
           <MapSizeGuard sizeVersion={sizeVersion} />
           <MapClickHandler onMapClick={handleMapClick} />
           <ProximityAnchorView anchor={anchor} proximity={proximity} suspended={nearestOn} blocked={activeTriage.active} />
@@ -325,7 +371,7 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
             <Tooltip className="text-[13px] font-semibold" direction="top">CN Tower Area</Tooltip>
           </Marker>
           <RoadRouteLayer />
-          <HighlightedFacility request={highlightRequest} facility={highlighted} />
+          <HighlightedFacility request={activeHighlight} facility={highlighted} />
           <FacilityMarkerLayer
             displayedFacilities={displayedFacilities}
             triageCandidates={triageCandidates}
@@ -333,6 +379,8 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
             distanceMap={distanceMap}
             openIds={nearestOn ? nearestIds : undefined}
             popupPadding={popupPadding}
+            highlightedIds={highlightedSet}
+            focusedId={view.selectedFacilityId}
           />
           {/* User Location marker */}
           {(activeTriage.userCoords || geo.coords) && (
@@ -686,7 +734,7 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
                     ? 'Searching…'
                     : proximity === 'all'
                       ? 'Proximity: All'
-                      : `Dist: ${proximity}`}
+                      : `Dist: ${customRadiusKm !== null ? `${customRadiusKm} km` : proximity}`}
                   <svg width="10" height="10" viewBox="0 0 12 12" fill="none" style={{ transform: proxDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease', display: 'inline-block', verticalAlign: 'middle', marginLeft: 2 }}>
                     <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
@@ -714,8 +762,7 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
                       <button
                         key={opt.value}
                         onClick={() => {
-                          setProximity(opt.value)
-                          setNearestMode(false)
+                          patchView({ radius_km: radiusKmForOption(opt.value), nearestMode: false })
                           setProxDropdownOpen(false)
                         }}
                         style={{
@@ -726,7 +773,7 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
                           textAlign: 'left',
                           fontSize: 11,
                           fontWeight: 600,
-                          color: proximity === opt.value ? '#48F6C1' : '#A0B8C4',
+                          color: customRadiusKm === null && proximity === opt.value ? '#48F6C1' : '#A0B8C4',
                           cursor: 'pointer',
                           display: 'block',
                         }}
@@ -954,6 +1001,21 @@ function HighlightedFacility({ request, facility }: {
 
   if (!ringVisible || !facility) return null
   return <CircleMarker center={[facility.lat, facility.lng]} radius={22} pathOptions={{ color: '#48F6C1', weight: 3, fillOpacity: 0.1 }} interactive={false} />
+}
+
+// Moves the map when the view's centre changes (a plan's center_view, a restored chat). Null leaves the map alone.
+function MapViewCommands({ center, zoom }: { center: [number, number] | null; zoom: number | null }) {
+  const map = useMap()
+  const lat = center?.[0]
+  const lng = center?.[1]
+  useEffect(() => {
+    if (lat === undefined || lng === undefined) return
+    const target = zoom ?? map.getZoom()
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (reduceMotion) map.setView([lat, lng], target, { animate: false })
+    else map.flyTo([lat, lng], target, { duration: 0.8 })
+  }, [map, lat, lng, zoom])
+  return null
 }
 
 function FocusUserButton({

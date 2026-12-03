@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import type { Facility, Message, Session, ConversationsCache, GeocodeResult, TappedAnswer } from '@shared/types'
 import type { SendResult } from '../hooks/useConversations'
 import { MapPanel } from '../components/map'
+import { MapNavBar } from '../components/map/components/MapNavBar'
 import { EmergencyCall } from '../components/EmergencyCall'
 import { ChatPanel } from './subcomponent/ChatPanel'
 import { CollapsedChatEntry } from './subcomponent/CollapsedChatEntry'
@@ -14,6 +15,7 @@ import { useProfile } from '../hooks/useProfile'
 import { useGeolocation } from '../hooks/useGeolocation'
 import { useConfig } from '../hooks/useConfig'
 import { useTriageState } from '../hooks/useTriageState'
+import { useMapNavView } from '../hooks/useMapNavView'
 import { lookupUrl, readLookupAnchor, type LookupAnchor } from '../lib/lookupAnchor'
 import { initialChatOpen } from '../lib/chatLayout'
 import { readPinLabel } from '../lib/nearestFirst'
@@ -43,6 +45,9 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
   const geo = useGeolocation()
   const { triage, applyTriageResult, changeMode, selectFacility, reset: triageReset } = useTriageState()
   const [sessionKey, setSessionKey] = useState(0)
+  const mapNav = useMapNavView({ facilities, userCoords: geo.coords, sessionId: String(sessionKey) })
+  // Text the map bar hands to the chat box ("Open symptom chat"); the visitor sends it.
+  const [chatPrefill, setChatPrefill] = useState<{ text: string; id: number } | null>(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [modalTab, setModalTab] = useState<"signin" | "signup">("signin")
   const location = useLocation()
@@ -71,6 +76,12 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
     }
     prevChatOpenRef.current = chatOpen
   }, [chatOpen])
+
+  const handleOpenChatWith = (text: string): void => {
+    setCollapsedByVisitor(false)
+    setChatOpen(true)
+    setChatPrefill(previous => ({ text, id: (previous?.id ?? 0) + 1 }))
+  }
 
   const handleNewConversation = () => {
     triageReset()
@@ -164,6 +175,7 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
             // Collapsing belongs to lookup arrivals; everyone else keeps the chat as it was.
             onCollapse={lookupPin !== null ? () => { setCollapsedByVisitor(true); setChatOpen(false) } : undefined}
             busyUntil={busyUntil}
+            prefill={chatPrefill}
           />
         </div>
 
@@ -181,7 +193,17 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
             lookupLabelOverride={lookupLabel}
             // lifts the legend above the 911 button, which has the bottom left corner
             bottomInset={60}
+            mapView={mapNav.mapView}
+            onMapViewChange={mapNav.onMapViewChange}
           />
+          {mapNav.showBar && (
+            <div
+              data-testid="map-nav"
+              style={{ position: 'absolute', left: 284, right: 64, bottom: 12, zIndex: 1000, maxHeight: 'calc(100% - 120px)', overflowY: 'auto' }}
+            >
+              <MapNavBar mode={mapNav.mode} nav={mapNav.nav} facilities={facilities} onOpenChat={handleOpenChatWith} />
+            </div>
+          )}
           <div
             data-testid="map-emergency"
             style={{

@@ -15,6 +15,8 @@ import type {
 } from '@shared/types'
 import { AnswerButtons } from '../chat/AnswerButtons'
 import { MapPanel } from '../map'
+import { MapNavBar } from '../map/components/MapNavBar'
+import { useMapNavView } from '../../hooks/useMapNavView'
 import { MobileTopBar } from './MobileTopBar'
 import { DrawerMenu } from './DrawerMenu'
 import { BottomNavBar, type MobileTab } from './BottomNavBar'
@@ -95,6 +97,7 @@ export function MobileLayout({
   const [highlightRequest, setHighlightRequest] = useState<HighlightRequest | null>(null)
   const [nearestPlaceIds, setNearestPlaceIds] = useState<string[] | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
+  const mapNav = useMapNavView({ facilities, userCoords: geo.coords, sessionId: activeSessionId ?? 'draft' })
 
   // While the map's nearest view is active, the list shows only those facilities in the same distance order.
   const listedFacilities = useMemo(() => {
@@ -290,7 +293,23 @@ export function MobileLayout({
           bottomInset={heights.peek}
           showLegend={geometry.free - heights.peek >= LEGEND_MIN_MAP_HEIGHT}
           onNearestPlaces={setNearestPlaceIds}
+          mapView={mapNav.mapView}
+          onMapViewChange={mapNav.onMapViewChange}
         />
+        {mapNav.showBar && (
+          <div
+            data-testid="map-nav"
+            style={{ position: 'absolute', left: 8, right: 8, bottom: heights.peek + 64, zIndex: 20, maxHeight: '40%', overflowY: 'auto' }}
+          >
+            <MapNavBar
+              mode={mapNav.mode}
+              nav={mapNav.nav}
+              facilities={facilities}
+              // The text goes in the chat box and the sheet opens; the visitor sends it.
+              onOpenChat={text => { setOmniValue(text); setSheetState('half') }}
+            />
+          </div>
+        )}
       </div>
 
       {/* Fixed top bar */}
