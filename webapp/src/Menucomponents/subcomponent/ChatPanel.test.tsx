@@ -48,7 +48,7 @@ let cache: ConversationsCache | null = null
 let createSession: () => Promise<Session | null> = async () => SESSION
 let prefill: { text: string; id: number } | null = null
 
-function draw(busyUntil: number | null): void {
+function draw(busyUntil: number | null, geo: { coords: { lat: number; lng: number } | null; permission: PermissionState } = { coords: COORDS, permission: 'granted' }): void {
   act(() => root!.render(
     <ChatPanel
       user={{ id: 'g1', email: undefined }}
@@ -56,7 +56,7 @@ function draw(busyUntil: number | null): void {
       sendMessage={sendMessage}
       createSession={createSession}
       loadOlderMessages={async () => []}
-      geo={{ coords: COORDS, requestOnce: async () => COORDS, permission: 'granted' }}
+      geo={{ coords: geo.coords, requestOnce: async () => geo.coords, permission: geo.permission }}
       profile={null}
       triage={TRIAGE_OFF}
       onTriageResult={onTriageResult}
@@ -338,5 +338,18 @@ describe('ChatPanel prefill', () => {
     prefill = { text: 'second', id: 2 }
     draw(null)
     expect(el.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('second')
+  })
+
+  it('says_location_synced_only_when_there_are_coordinates', () => {
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    draw(null, { coords: null, permission: 'prompt' })
+    expect(host.textContent).not.toContain('Location synced')
+    expect(host.textContent).toContain('Secure')
+    act(() => root!.unmount())
+    root = createRoot(host)
+    draw(null)
+    expect(host.textContent).toContain('Location synced')
   })
 })
