@@ -208,7 +208,7 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
           {mapNav.showBar && (
             <div
               data-testid="map-nav"
-              style={{ position: 'absolute', left: 284, right: 64, bottom: 12, zIndex: 1000, maxHeight: 'calc(100% - 120px)', overflowY: 'auto' }}
+              style={{ position: 'absolute', left: 484, right: 64, bottom: 12, zIndex: 1000, maxHeight: 'calc(100% - 120px)', overflowY: 'auto' }}
             >
               <MapNavBar mode={mapNav.mode} nav={mapNav.nav} facilities={facilities} onOpenChat={handleOpenChatWith} />
             </div>

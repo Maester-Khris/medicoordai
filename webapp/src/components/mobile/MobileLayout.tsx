@@ -295,7 +295,7 @@ export function MobileLayout({
           onModeChange={handleModeChange}
           highlightRequest={highlightRequest}
           bottomInset={heights.peek}
-          showLegend={geometry.free - heights.peek >= LEGEND_MIN_MAP_HEIGHT}
+          showLegend={!mapNav.showBar && geometry.free - heights.peek >= LEGEND_MIN_MAP_HEIGHT}
           onNearestPlaces={setNearestPlaceIds}
           mapView={mapNav.mapView}
           onMapViewChange={mapNav.onMapViewChange}
