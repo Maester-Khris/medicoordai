@@ -111,6 +111,24 @@ describe("useChatStateStore", () => {
     expect(api.store.active.mapView.openNow).toBe(false)
   })
 
+  it("start_draft_discards_the_map_state_of_a_draft_that_was_never_sent", () => {
+    mount("enforce")
+    act(() => api.store.write(DRAFT_CHAT_ID, { mapView: view({ openNow: true, categoryFilter: "hospital", selectedFacilityId: "f-1" }) }))
+    act(() => api.store.startDraft())
+    expect(api.store.activeId).toBe(DRAFT_CHAT_ID)
+    expect(api.store.active.mapView).toEqual(defaultMapView())
+    expect(api.store.active.undoSnapshot).toBeNull()
+  })
+
+  it("start_draft_leaves_other_chats_untouched", () => {
+    mount("enforce")
+    act(() => api.store.write(DRAFT_CHAT_ID, { mapView: view({ openNow: true }) }))
+    act(() => api.store.promote("s-1"))
+    act(() => api.store.startDraft())
+    expect(api.store.read("s-1").mapView.openNow).toBe(true)
+    expect(api.store.active.mapView.openNow).toBe(false)
+  })
+
   it("reload_clears_store_while_messages_reload: a fresh mount has no slots", () => {
     mount("enforce")
     act(() => api.store.write(DRAFT_CHAT_ID, { mapView: view({ openNow: true }) }))
