@@ -19,6 +19,7 @@ export interface MapPlanOrigins {
   user: LatLng | null
   anchor: LatLng | null
   downtown: LatLng
+  anchorLabel?: string // names a stand-in anchor (the downtown fallback); defaults to "pinned location"
 }
 
 export interface MapRunResult {
@@ -138,7 +139,7 @@ export function runMapPlan(
 
       case "search_facilities": {
         const originCoords = step.origin === "anchor" ? origins.anchor : origins.user
-        originLabel = step.origin === "anchor" ? "pinned location" : "your location"
+        originLabel = step.origin === "anchor" ? (origins.anchorLabel ?? "pinned location") : "your location"
         if (!originCoords) {
           return {
             next: current,
@@ -171,6 +172,11 @@ export function runMapPlan(
         }
 
         searchResults = sorted.map((entry) => entry.item)
+        // The map must show what the search covered, even when the plan has no separate set_proximity / set_hours / set_category step.
+        next.radius_km = step.radius_km
+        next.nearestMode = false
+        if (step.open_now) next.openNow = true
+        if (step.category !== "all") next.categoryFilter = step.category
         nearestDistanceKm = sorted[0].km
         break
       }
@@ -457,5 +463,5 @@ export function renderMapAnswer(
       ? `Wait: ~${nearest.wait_minutes} min (${asOf}, ${nearest.source})`
       : "Wait: unknown"
 
-  return `Found ${result.results.length} ${result.results.length === 1 ? "facility" : "facilities"}${originText}. Nearest: ${nearest.name}${distText} — ${hoursText}; ${waitText}.`
+  return `Nearest facility${originText}: ${nearest.name}${distText} — ${hoursText}; ${waitText}.`
 }

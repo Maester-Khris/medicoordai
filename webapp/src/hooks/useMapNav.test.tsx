@@ -56,14 +56,14 @@ function queueFetch(): Pending[] {
   return pending
 }
 
-interface HarnessProps { sessionId: string; mode: MapNavMode; restoreUndo?: boolean }
+interface HarnessProps { sessionId: string; mode: MapNavMode; restoreUndo?: boolean; origins?: MapPlanOrigins }
 let root: Root | null = null
 let nav: ReturnType<typeof useMapNav>
 let currentView: MapViewState
 let externalSetView: (v: MapViewState) => void
 const setViewSpy = vi.fn()
 
-function Harness({ sessionId, mode, restoreUndo }: HarnessProps): null {
+function Harness({ sessionId, mode, restoreUndo, origins }: HarnessProps): null {
   const [view, setViewState] = useState<MapViewState>(baseView)
   currentView = view
   externalSetView = setViewState
@@ -71,7 +71,7 @@ function Harness({ sessionId, mode, restoreUndo }: HarnessProps): null {
     facilities: FACILITIES,
     view,
     setView: (v) => { setViewSpy(v); setViewState(v) },
-    origins: ORIGINS,
+    origins: origins ?? ORIGINS,
     sessionId,
     mode,
     restoreUndo,
@@ -98,6 +98,14 @@ afterEach(() => {
 })
 
 describe('useMapNav', () => {
+  it('request_tells_the_server_whether_gps_exists', async () => {
+    apiFetchMock.mockResolvedValue(planResponse(CATEGORY_HOSPITAL))
+    mount()
+    await submitAndSettle()
+    const body = JSON.parse((apiFetchMock.mock.calls[0][1] as { body: string }).body)
+    expect(body.has_user_coords).toBe(true) // ORIGINS.user is set in this harness
+  })
+
   it('valid_plan_applies_once_and_snapshots_before_apply', async () => {
     apiFetchMock.mockResolvedValue(planResponse(CATEGORY_HOSPITAL))
     mount()
@@ -110,6 +118,25 @@ describe('useMapNav', () => {
     expect(nav.answer).not.toBeNull()
     act(() => nav.undo())
     expect(currentView).toEqual(baseView()) // the snapshot was taken before the apply
+  })
+
+  it('undo_clears_the_answer_of_the_plan_it_reverted', async () => {
+    apiFetchMock.mockResolvedValue(planResponse(CATEGORY_HOSPITAL))
+    mount()
+    await submitAndSettle()
+    expect(nav.answer).not.toBeNull()
+    act(() => nav.undo())
+    expect(nav.answer).toBeNull()
+    expect(nav.appliedChips).toHaveLength(0)
+  })
+
+  it('manual_filter_edit_clears_the_answer_of_the_discarded_plan', async () => {
+    apiFetchMock.mockResolvedValue(planResponse(CATEGORY_HOSPITAL))
+    mount()
+    await submitAndSettle()
+    expect(nav.answer).not.toBeNull()
+    act(() => externalSetView({ ...currentView, openNow: true }))
+    expect(nav.answer).toBeNull()
   })
 
   it('undo_restores_whole_snapshot_in_one_step', async () => {
@@ -265,7 +292,63 @@ describe('useMapNav', () => {
     expect(nav.status).toBe('applied')
     const [path, init] = apiFetchMock.mock.calls[0] as [string, RequestInit]
     expect(path).toBe('/map/plan') // no coordinates or text in the URL
-    expect(JSON.parse(String(init.body))).toEqual({ query: 'hospitals near there', anchor: { lat: 43.7, lng: -79.4 } })
+    expect(JSON.parse(String(init.body))).toEqual({ query: 'hospitals near there', anchor: { lat: 43.7, lng: -79.4 }, has_user_coords: true })
+  })
+
+  it('empty_answer_names_the_place_types_the_map_has', async () => {
+    apiFetchMock.mockResolvedValue(new Response(JSON.stringify({ outcome: 'empty', plan: null, nearby_hospitals: [] } satisfies MapNavResponse), { status: 200 }))
+    mount()
+    await submitAndSettle('nearest pharmacy')
+    expect(nav.status).toBe('empty')
+    expect(nav.answer).toBe("The map doesn't have that kind of place yet. Try hospitals, walk-in clinics or residential care.")
+  })
+
+  describe('downtown_fallback', () => {
+    const NO_GPS: MapPlanOrigins = { user: null, anchor: null, downtown: USER }
+    const ANCHOR_SEARCH: MapNavPlan = {
+      steps: [{ action: 'search_facilities', category: 'hospital', open_now: false, origin: 'anchor', radius_km: 10, sort: 'distance', limit: 3 }],
+    }
+    const bodyOf = (): { anchor: unknown; has_user_coords: boolean } =>
+      JSON.parse((apiFetchMock.mock.calls[0][1] as { body: string }).body)
+
+    it('without_gps_or_anchor_the_request_carries_downtown_as_the_anchor', async () => {
+      apiFetchMock.mockResolvedValue(planResponse(ANCHOR_SEARCH))
+      mount({ sessionId: 's1', mode: 'enforce', origins: NO_GPS })
+      await submitAndSettle('hospitals within 10 km')
+      expect(bodyOf()).toMatchObject({ anchor: USER, has_user_coords: false })
+    })
+
+    it('the_answer_says_near_downtown_toronto_not_pinned_location', async () => {
+      apiFetchMock.mockResolvedValue(planResponse(ANCHOR_SEARCH))
+      mount({ sessionId: 's1', mode: 'enforce', origins: NO_GPS })
+      await submitAndSettle('hospitals within 10 km')
+      expect(nav.status).toBe('applied')
+      expect(nav.answer).toContain('near downtown Toronto')
+      expect(nav.answer).not.toContain('pinned location')
+    })
+
+    it('gps_present_means_no_fallback_anchor', async () => {
+      apiFetchMock.mockResolvedValue(planResponse(CATEGORY_HOSPITAL))
+      mount()
+      await submitAndSettle()
+      expect(bodyOf()).toMatchObject({ anchor: null, has_user_coords: true })
+    })
+
+    it('a_typed_anchor_beats_the_fallback_and_keeps_its_own_label', async () => {
+      apiFetchMock.mockResolvedValue(planResponse(ANCHOR_SEARCH))
+      mount({ sessionId: 's1', mode: 'enforce', origins: NO_GPS })
+      await act(async () => { nav.submit('hospitals within 10 km', { lat: 43.7, lng: -79.4 }) })
+      expect(bodyOf().anchor).toEqual({ lat: 43.7, lng: -79.4 })
+      expect(nav.answer).toContain('pinned location')
+    })
+
+    it('the_fallback_is_not_sticky_once_gps_arrives', async () => {
+      apiFetchMock.mockResolvedValue(planResponse(CATEGORY_HOSPITAL))
+      mount({ sessionId: 's1', mode: 'enforce', origins: NO_GPS })
+      rerender({ sessionId: 's1', mode: 'enforce' })
+      await submitAndSettle()
+      expect(bodyOf()).toMatchObject({ anchor: null, has_user_coords: true })
+    })
   })
 
   it('mode_off_makes_no_request', async () => {

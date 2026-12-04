@@ -60,6 +60,8 @@ function chipLabel(step: MapNavStep): string {
 }
 
 const UNAVAILABLE_NOTICE = "Couldn't update the map from that."
+const DOWNTOWN_LABEL = "downtown Toronto"
+const EMPTY_NOTICE = "The map doesn't have that kind of place yet. Try hospitals, walk-in clinics or residential care."
 const REJECTED_NOTICE = "Could not update the map from that request."
 
 interface UndoBundle { snapshot: MapViewState; plan: MapNavPlan; applied: MapViewState; chips: string[] }
@@ -88,9 +90,13 @@ export function useMapNav(args: UseMapNavArgs): UseMapNavResult {
   const anchorRef = useRef<LatLng | null>(null)
   const originsRef = useRef(origins)
   originsRef.current = origins
-  const effectiveOrigins = useCallback((): MapPlanOrigins => (
-    { ...originsRef.current, anchor: anchorRef.current ?? originsRef.current.anchor }
-  ), [])
+  // No GPS and no @location: downtown stands in as the anchor so proximity searches still work. The label is code-written.
+  const effectiveOrigins = useCallback((): MapPlanOrigins => {
+    const o = originsRef.current
+    const anchor = anchorRef.current ?? o.anchor
+    if (anchor === null && o.user === null) return { ...o, anchor: o.downtown, anchorLabel: DOWNTOWN_LABEL }
+    return { ...o, anchor }
+  }, [])
   const originsFlags = useCallback((): { hasUserCoords: boolean; hasAnchor: boolean } => {
     const o = effectiveOrigins()
     return { hasUserCoords: o.user !== null, hasAnchor: o.anchor !== null }
@@ -141,7 +147,10 @@ export function useMapNav(args: UseMapNavArgs): UseMapNavResult {
     setAlternatives([])
     setHospitals([])
 
-    postMapPlan({ query, anchor }, controller.signal)
+    postMapPlan(
+      { query, anchor: effectiveOrigins().anchor, has_user_coords: originsFlags().hasUserCoords },
+      controller.signal,
+    )
       .then((response) => {
         if (requestId !== requestIdRef.current) {
           return
@@ -150,7 +159,7 @@ export function useMapNav(args: UseMapNavArgs): UseMapNavResult {
         if (response.outcome === "unavailable" || response.outcome === "empty" || (response.outcome === "plan" && response.plan === null)) {
           const outcomeStatus = response.outcome === "empty" ? "empty" : "unavailable"
           setStatus(outcomeStatus)
-          setAnswer(UNAVAILABLE_NOTICE)
+          setAnswer(response.outcome === "empty" ? EMPTY_NOTICE : UNAVAILABLE_NOTICE)
           return
         }
 
@@ -198,6 +207,7 @@ export function useMapNav(args: UseMapNavArgs): UseMapNavResult {
       setAppliedChips([])
       appliedViewRef.current = snapshot
       setView(snapshot)
+      setAnswer(null) // the answer described the plan that was just reverted
       setStatus("idle")
     }
   }, [setView])
@@ -278,6 +288,7 @@ export function useMapNav(args: UseMapNavArgs): UseMapNavResult {
         snapshotRef.current = null
         planRef.current = null
         setAppliedChips([])
+        setAnswer(null) // a manual edit discards the plan, so its answer no longer applies
       }
     }
   }, [view])

@@ -319,6 +319,44 @@ describe("mapNavRun", () => {
     expect(answer).toMatch(/wait.*unknown/i)
   })
 
+  it("search_sets_the_map_radius_and_the_answer_states_no_count", () => {
+    const facilities = Array.from({ length: 6 }, (_, i) =>
+      makeFacility({ id: `h${i}`, name: `Hospital ${i}`, category: "hospital", lat: 43.6532 + i * 0.002, lng: -79.3832 }),
+    )
+    const plan: MapNavPlan = {
+      steps: [{ action: "search_facilities", category: "hospital", open_now: false, origin: "user", radius_km: 10, sort: "distance", limit: 2 }],
+    }
+
+    // A search alone (no set_proximity step) must still narrow the map to the radius it searched.
+    const { next, result } = runMapPlan(baseView(), plan, facilities, ORIGINS)
+    expect(next.radius_km).toBe(10)
+
+    // The map's own marker count (server proximity query, capped) can differ from the search, so the answer never quotes one.
+    const answer = renderMapAnswer(result, plan)
+    expect(answer).not.toMatch(/\d+ facilit/)
+    expect(answer).not.toContain("highlighted") // only an emphasize step highlights markers
+    expect(answer).toContain("Hospital 0")
+  })
+
+  it("search_alone_sets_the_map_open_now_and_category_filters_it_searched", () => {
+    const facilities = [
+      makeFacility({ id: "h", name: "Hospital", category: "hospital", lat: 43.6532, lng: -79.3832 }),
+      makeFacility({ id: "c", name: "Clinic", category: "ambulatory", lat: 43.6540, lng: -79.3832 }),
+    ]
+    const search = (category: "all" | "ambulatory", open_now: boolean): MapNavPlan => ({
+      steps: [{ action: "search_facilities", category, open_now, origin: "user", radius_km: 10, sort: "distance", limit: 5 }],
+    })
+
+    const open = runMapPlan(baseView(), search("ambulatory", true), facilities, ORIGINS).next
+    expect(open.openNow).toBe(true)
+    expect(open.categoryFilter).toBe("ambulatory")
+
+    // A search that does not ask for open-now or a category must not touch those filters.
+    const plain = runMapPlan(baseView(), search("all", false), facilities, ORIGINS).next
+    expect(plain.openNow).toBe(false)
+    expect(plain.categoryFilter).toBe("all")
+  })
+
   it("answer_never_ranks_by_wait", () => {
     const facilities = [
       makeFacility({
