@@ -173,3 +173,30 @@ def test_config_exposes_both_modes_default_off(monkeypatch: pytest.MonkeyPatch) 
     body2 = _client().get("/config").json()
     assert body2["map_nav_mode"] == "shadow"
     assert body2["chat_restore_mode"] == "enforce"
+
+
+def _post_user_origin_plan(extra: dict[str, Any]) -> dict[str, Any]:
+    fake_llm = _FakeLLMClient(steps=[{"action": "search_facilities", "category": "hospital", "open_now": False, "origin": "user", "radius_km": 3, "sort": "distance", "limit": 5}])
+    with (
+        patch.object(map_plan, "check_rate_limit", return_value=None),
+        patch.object(map_plan, "get_cached_facilities", return_value=(SAMPLE_FACILITIES, None)),
+        patch.object(map_plan, "get_map_plan_llm", return_value=fake_llm),
+    ):
+        resp = _client().post(
+            "/map/plan",
+            headers={"X-Guest-Id": GUEST},
+            json={"query": "hospitals within 3 km", **extra},
+        )
+    assert resp.status_code == 200
+    return resp.json()
+
+
+def test_request_without_gps_flag_never_yields_a_user_origin_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MAP_NAV_MODE", "enforce")
+    assert _post_user_origin_plan({})["outcome"] == "empty"
+    assert _post_user_origin_plan({"has_user_coords": False})["outcome"] == "empty"
+
+
+def test_request_with_gps_flag_allows_a_user_origin_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MAP_NAV_MODE", "enforce")
+    assert _post_user_origin_plan({"has_user_coords": True})["outcome"] == "plan"

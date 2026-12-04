@@ -41,7 +41,13 @@ async def post_map_plan(body: MapNavRequest, request: Request) -> MapNavResponse
         return busy_response(retry_after)
 
     cached, _ = get_cached_facilities()
-    response = await plan_map_request(body.query, body.anchor, cached or [], get_map_plan_llm())
+    response = await plan_map_request(
+        body.query,
+        body.anchor,
+        cached or [],
+        get_map_plan_llm(),
+        has_user_coords=body.has_user_coords,
+    )
 
     # shadow: the planner ran (outcome logged by it); only callers with the internal token see the answer.
     if mode == "shadow" and not is_internal_request(request):

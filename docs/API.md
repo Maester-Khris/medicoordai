@@ -206,7 +206,7 @@ response with the nearest hospitals).
 
 **Request (`MapNavRequest`)**
 ```ts
-{ "query": string, "anchor"?: { "lat": number, "lng": number } | null }
+{ "query": string, "anchor"?: { "lat": number, "lng": number } | null, "has_user_coords"?: boolean }
 ```
 
 **Privacy rule:** coordinates and query text appear in the request body only — never in URLs or

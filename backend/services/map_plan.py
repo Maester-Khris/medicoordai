@@ -5,6 +5,7 @@ from enum import Enum
 import json
 import logging
 import math
+import re
 from typing import Any, TypedDict
 import unicodedata
 
@@ -52,8 +53,9 @@ MAP_PLAN_SYSTEM_PROMPT: str = (
     "\"sort\": \"distance\", \"limit\": <int 1..10>}`\n"
     "5. Only reference facility IDs present in `candidates` (it is empty unless the query names a facility). When the query names a candidate, use `focus_facility` with that ID instead of a search. Never invent IDs or add extra fields.\n"
     "6. Use `\"user\"` only when `has_user_coords` is true; use `\"anchor\"` only when `has_anchor` is true.\n"
-    "7. Include at most one `search_facilities` step, placed before any `\"first_result\"` or `\"all_results\"` reference.\n"
-    "8. Place `clear_filters` before any `set_category`, `set_hours`, or `set_proximity` step; never duplicate single-valued "
+    "7. `radius_km` and `limit` in `search_facilities` are always numbers, never null: use 10 and 5 when the user gives no distance or count.\n"
+    "8. Include at most one `search_facilities` step, placed before any `\"first_result\"` or `\"all_results\"` reference.\n"
+    "9. Place `clear_filters` before any `set_category`, `set_hours`, or `set_proximity` step; never duplicate single-valued "
     "actions or repeat `set_hours` with the same `filter`. If the request cannot be satisfied, emit `{\"steps\": []}`."
 )
 
@@ -192,6 +194,29 @@ def _failure_reason(exc: Exception) -> dict[str, Any]:
     if isinstance(status, int) and not isinstance(status, bool):
         reason["status_code"] = status
     return reason
+
+
+_DEFAULT_SEARCH_RADIUS_KM = 10
+_DEFAULT_SEARCH_LIMIT = 5
+
+
+def _fill_search_defaults(decoded: object) -> object:
+    """Repairs model output before parse_plan: the model sometimes sends null for a radius or limit it was never given.
+
+    parse_plan stays strict (rule 8: a null search radius is out_of_range); only this boundary treats null as "use the default".
+    """
+    if not isinstance(decoded, dict) or not isinstance(decoded.get("steps"), list):
+        return decoded
+    filled: list[Any] = []
+    for step in decoded["steps"]:
+        if isinstance(step, dict) and step.get("action") == "search_facilities":
+            step = dict(step)
+            if step.get("radius_km", 0) is None:
+                step["radius_km"] = _DEFAULT_SEARCH_RADIUS_KM
+            if step.get("limit", 0) is None:
+                step["limit"] = _DEFAULT_SEARCH_LIMIT
+        filled.append(step)
+    return {**decoded, "steps": filled}
 
 
 def parse_plan(
@@ -343,13 +368,18 @@ def _nearest_emergent_hospitals(
     return [entry[2] for entry in selected[:3]]
 
 
+# ponytail: keyword list, so "hospital next to a pharmacy" is also refused; widen the list or move to a category check
+# when the map gains a real pharmacy category.
+_UNSUPPORTED_PLACE = re.compile(r"\b(pharmac\w*|drug\s?stores?|dentists?|dental|optometrists?|opticians?|physiotherap\w*)\b", re.IGNORECASE)
+
+
 async def plan_map_request(
     query: str,
     anchor: LatLng | None,
     facilities: Sequence[Facility | Mapping[str, Any]],
     llm: BaseLLMClient,
     *,
-    has_user_coords: bool = True,
+    has_user_coords: bool = False,
     timeout_seconds: float = MAP_PLAN_TIMEOUT_SECONDS,
 ) -> MapNavResponse:
     if find_red_flags([query]):
@@ -365,6 +395,10 @@ async def plan_map_request(
         )
         logger.info("map_plan_outcome", extra={"outcome": "red_flag"})
         return MapNavResponse(outcome="red_flag", plan=None, nearby_hospitals=hospitals)
+
+    if _UNSUPPORTED_PLACE.search(query):
+        logger.info("map_plan_outcome", extra={"outcome": "empty", "reason": "unsupported_place"})
+        return MapNavResponse(outcome="empty", plan=None, nearby_hospitals=[])
 
     candidates = select_candidates(query, facilities)
     known_ids = frozenset(entry["id"] for entry in candidates)
@@ -420,7 +454,7 @@ async def plan_map_request(
         return MapNavResponse(outcome="empty", plan=None, nearby_hospitals=[])
 
     parsed = parse_plan(
-        decoded,
+        _fill_search_defaults(decoded),
         known_ids,
         has_user_coords=has_user_coords,
         has_anchor=anchor is not None,

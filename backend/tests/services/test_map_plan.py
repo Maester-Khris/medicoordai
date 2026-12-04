@@ -440,3 +440,76 @@ def test_payload_budget_eight_long_names() -> None:
 def test_prompt_tells_model_to_use_the_candidate_id_for_a_named_facility() -> None:
     assert "names a candidate" in MAP_PLAN_SYSTEM_PROMPT
     assert "focus_facility" in MAP_PLAN_SYSTEM_PROMPT.split("names a candidate")[1].split("\n")[0]
+
+
+_USER_ORIGIN_PLAN = {"steps": [{"action": "search_facilities", "category": "hospital", "open_now": False, "origin": "user", "radius_km": 3, "sort": "distance", "limit": 5}]}
+
+
+def test_origin_user_is_dropped_unless_the_caller_has_gps() -> None:
+    facilities = [_make_facility("hosp-1", "Toronto General Hospital")]
+
+    def run(**kwargs: Any) -> str:
+        llm = FakeLLMClient(handler=lambda _m, _t, _f: _emit_tool_response(_USER_ORIGIN_PLAN))
+        return asyncio.run(plan_map_request("hospitals within 3 km", None, facilities, llm, **kwargs)).outcome
+
+    assert run() == "empty"  # the safe default: no GPS unless the caller says so
+    assert run(has_user_coords=False) == "empty"
+    assert run(has_user_coords=True) == "plan"
+
+
+def test_payload_tells_the_model_whether_gps_exists() -> None:
+    facilities = [_make_facility("hosp-1", "Toronto General Hospital")]
+    for flag in (False, True):
+        llm = FakeLLMClient(handler=lambda _m, _t, _f: _emit_tool_response(_USER_ORIGIN_PLAN))
+        asyncio.run(plan_map_request("hospitals", None, facilities, llm, has_user_coords=flag))
+        payload = json.loads(llm.calls[0]["messages"][1].content)
+        assert payload["has_user_coords"] is flag
+
+
+def test_unsupported_place_types_are_empty_without_a_model_call() -> None:
+    facilities = [_make_facility("hosp-1", "Toronto General Hospital")]
+    for query in ("nearest pharmacy", "Where is a DENTIST open now", "closest drugstore please", "pharmacies within 2 km"):
+        llm = FakeLLMClient(error=AssertionError("model must not be called for an unsupported place type"))
+        res = asyncio.run(plan_map_request(query, None, facilities, llm))
+        assert res.outcome == "empty", query
+        assert res.plan is None
+        assert llm.calls == []
+
+
+def test_supported_queries_still_reach_the_model() -> None:
+    facilities = [_make_facility("hosp-1", "Toronto General Hospital")]
+    for query in ("show hospitals", "Mount Sinai Hospital", "walk-in clinics near me"):
+        llm = FakeLLMClient(handler=lambda _m, _t, _f: _emit_tool_response({"steps": [{"action": "set_category", "category": "hospital"}]}))
+        asyncio.run(plan_map_request(query, None, facilities, llm))
+        assert len(llm.calls) == 1, query
+
+
+def _search_step(**over: Any) -> dict[str, Any]:
+    step: dict[str, Any] = {"action": "search_facilities", "category": "ambulatory", "open_now": True, "origin": "anchor", "radius_km": 10, "sort": "distance", "limit": 5}
+    step.update(over)
+    return step
+
+
+def test_missing_search_radius_or_limit_gets_the_defaults_instead_of_rejecting_the_plan() -> None:
+    # Seen live: "walk-in clinics open now" sometimes came back with radius_km null, and the whole plan was thrown away.
+    facilities = [_make_facility("hosp-1", "Toronto General Hospital")]
+    for over in ({"radius_km": None}, {"limit": None}, {"radius_km": None, "limit": None}):
+        llm = FakeLLMClient(handler=lambda _m, _t, _f, o=over: _emit_tool_response({"steps": [_search_step(**o)]}))
+        res = asyncio.run(plan_map_request("walk-in clinics open now", LatLng(lat=43.65, lng=-79.38), facilities, llm))
+        assert res.outcome == "plan", over
+        assert res.plan is not None
+        step = res.plan.steps[0]
+        assert step.radius_km == 10 and step.limit == 5
+
+
+def test_parse_plan_itself_stays_strict_about_a_null_radius() -> None:
+    assert parse_plan({"steps": [_search_step(radius_km=None)]}, frozenset(), has_user_coords=False, has_anchor=True) is None
+
+
+def test_other_invalid_search_values_are_still_rejected() -> None:
+    for over in ({"radius_km": 0}, {"radius_km": "ten"}, {"radius_km": 500}, {"limit": 0}, {"limit": True}):
+        assert parse_plan({"steps": [_search_step(**over)]}, frozenset(), has_user_coords=False, has_anchor=True) is None, over
+
+
+def test_prompt_tells_the_model_the_radius_is_a_number() -> None:
+    assert "radius_km" in MAP_PLAN_SYSTEM_PROMPT and "never null" in MAP_PLAN_SYSTEM_PROMPT

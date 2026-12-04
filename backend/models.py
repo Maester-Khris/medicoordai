@@ -443,6 +443,7 @@ class MapNavPlan(BaseModel):
 class MapNavRequest(BaseModel):
     query:  str = Field(min_length=1, max_length=500)
     anchor: LatLng | None = None
+    has_user_coords: bool = False  # safe default: no GPS unless the client says so
 
     @field_validator("anchor")
     @classmethod

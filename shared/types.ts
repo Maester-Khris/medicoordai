@@ -342,6 +342,7 @@ export interface MapNavPlan { steps: MapNavStep[] }
 export interface MapNavRequest {
   query:   string
   anchor?: { lat: number; lng: number } | null
+  has_user_coords?: boolean // default false: the server never plans from "user" without GPS
 }
 
 export type MapNavOutcome = "plan" | "red_flag" | "empty" | "unavailable"
