@@ -57,6 +57,7 @@ class RunManifest:
     emergency_mismatch_mode: str
     red_flag_list_sha256: str         # a changed pattern list is a new configuration
     retry_budget_percent: int
+    host_pin: str = ""  # OpenRouter host pin of the system model; "" for an unpinned run
 
 
 def sha256_text(text: str) -> str:
@@ -117,7 +118,8 @@ def write_or_verify_manifest(
     differing = [
         f"{name}: stored {stored.get(name)!r}, now {value!r}"
         for name, value in current.items()
-        if name not in NOT_ENFORCED_ON_RESUME and stored.get(name) != value
+        if name not in NOT_ENFORCED_ON_RESUME
+        and stored.get(name, "" if name == "host_pin" else None) != value
     ]
     if differing:
         raise ManifestMismatch(

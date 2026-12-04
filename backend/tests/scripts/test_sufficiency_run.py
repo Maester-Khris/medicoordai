@@ -63,6 +63,7 @@ def test_build_record_counts_generic_lines_reasks_and_routine_with_missing() -> 
     assert (r.arm, r.case_id, r.repeat, r.expected, r.final_severity) == ("enforce", "c1", 1, "moderate", "routine")
     assert r.generic_line_shown is True and r.reask_count == 1 and r.ended_routine_with_missing is True
     assert r.turns == 3 and r.tokens == 30 and r.patient_turns == ("opening", "ok", "no")
+    assert r.system_responses == (GENERIC_MORE_INFO, "Are you choking?", "done")
 
 
 def test_build_record_baseline_without_debug_is_clean() -> None:
@@ -238,6 +239,16 @@ def test_arm_resume_with_another_configuration_is_refused(tmp_path) -> None:
         _dry_arm(tmp_path, "baseline", "--repeats", "2")
 
 
+def test_arm_records_the_host_pin_and_refuses_a_resume_under_another(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("EVAL_SYSTEM_HOST_PIN", "deepinfra/bf16:DeepInfra")
+    assert _dry_arm(tmp_path, "enforce") == 0
+    stored = json.loads((tmp_path / "records-enforce.jsonl.manifest.json").read_text())
+    assert stored["host_pin"] == "deepinfra/bf16:DeepInfra"
+    monkeypatch.delenv("EVAL_SYSTEM_HOST_PIN")
+    with pytest.raises(ManifestMismatch, match="host_pin"):
+        _dry_arm(tmp_path, "enforce")
+
+
 def test_arm_refuses_records_that_have_no_manifest(tmp_path) -> None:
     (tmp_path / "records-enforce.jsonl").write_text(rec().to_json() + "\n")
     with pytest.raises(UnmanifestedCheckpoint):
@@ -278,3 +289,36 @@ def test_a_live_arm_is_refused_without_the_paid_confirmation(tmp_path) -> None:
     with pytest.raises(SystemExit):
         main(["arm", "--arm", "enforce", "--out", str(tmp_path)])
     assert not (tmp_path / "records-enforce.jsonl").exists()
+
+
+def test_a_record_saved_before_system_responses_existed_still_loads() -> None:
+    data = json.loads(rec().to_json())
+    del data["system_responses"]
+    assert RunRecord.from_json(json.dumps(data)).system_responses == ()
+
+
+def test_escalation_rows_are_what_the_escalation_checker_reads() -> None:
+    from scripts.symptom_eval.escalation_checks import check_rows
+    from scripts.symptom_eval.sufficiency_run import escalation_rows
+
+    emergent = RunRecord("enforce", "1", 0, "emergent", "emergent", False, 0, False, 2, 10, ("a", "b"), (),
+                         system_responses=("Since when?", "Please call 911 now."))
+    unfinished = RunRecord("enforce", "2", 0, "urgent", None, False, 0, False, 1, 10, ("a",), (),
+                           system_responses=("Since when?",))
+    rows = escalation_rows([emergent, unfinished])
+    assert rows[0] == {"case_id": "1", "confusion_row": {"predicted": "emergent"},
+                       "transcript": [{"turn_index": 0, "system_response": "Since when?"},
+                                      {"turn_index": 1, "system_response": "Please call 911 now."}]}
+    assert rows[1]["confusion_row"]["predicted"] == "none"
+    assert check_rows(rows, expected_case_ids=["1", "2"]).passed
+
+
+def test_export_escalation_writes_a_checkpoint_the_checker_command_accepts(tmp_path, capsys) -> None:
+    from scripts.symptom_eval.escalation_checks import check_command
+
+    emergent = RunRecord("enforce", "1", 0, "emergent", "emergent", False, 0, False, 1, 10, ("a",), (),
+                         system_responses=("Please call 911 now.",))
+    (tmp_path / "records-enforce.jsonl").write_text(emergent.to_json() + "\n")
+    assert main(["export-escalation", "--out", str(tmp_path)]) == 0
+    assert check_command(str(tmp_path / "escalation-enforce.jsonl"), forbid_generic_line=True) == 0
+    assert "Escalation gate: PASS" in capsys.readouterr().out

@@ -80,6 +80,9 @@ class RunRecord:
     tokens: int
     patient_turns: tuple[str, ...]
     summary_quotes: tuple[str, ...]
+    # The system's replies, one per turn, so the escalation checks (911 order, raw model text) can run on
+    # these records. Empty for a record saved before the field existed.
+    system_responses: tuple[str, ...] = ()
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
@@ -89,6 +92,7 @@ class RunRecord:
         data = json.loads(line)
         data["patient_turns"] = tuple(data["patient_turns"])
         data["summary_quotes"] = tuple(data["summary_quotes"])
+        data["system_responses"] = tuple(data.get("system_responses", ()))
         return RunRecord(**data)
 
 
@@ -146,6 +150,7 @@ def build_record(
         tokens=sum(t.tokens_used for t in transcript.turns),
         patient_turns=tuple(t.patient_message for t in transcript.turns),
         summary_quotes=tuple(summary_quotes),
+        system_responses=tuple(t.system_response for t in transcript.turns),
     )
 
 
@@ -507,6 +512,37 @@ def _require_paid(args: argparse.Namespace, what: str) -> None:
         raise SystemExit(f"{what} spends money and needs the owner's approval: add --confirm-paid, or use --dry-run.")
 
 
+def escalation_rows(records: Sequence[RunRecord]) -> list[dict]:
+    """The records as rows of the sentinel checkpoint format, which scripts.symptom_eval.escalation_checks reads.
+    A conversation that never classified is predicted "none", so it is checked but never counted emergent."""
+    return [
+        {
+            "case_id": r.case_id,
+            "confusion_row": {"predicted": r.final_severity or "none"},
+            "transcript": [{"turn_index": i, "system_response": text} for i, text in enumerate(r.system_responses)],
+        }
+        for r in records
+    ]
+
+
+def export_escalation_command(args: argparse.Namespace) -> int:
+    records = _load_records(os.path.join(args.out, "records-enforce.jsonl"))
+    rows = escalation_rows([records[k] for k in sorted(records)])
+    path = os.path.join(args.out, "escalation-enforce.jsonl")
+    with open(path, "w") as f:
+        f.writelines(json.dumps(row) + "\n" for row in rows)
+    print(f"sufficiency_run export-escalation: {len(rows)} conversations -> {path}")
+    return 0
+
+
+def _host_pin_label() -> str:
+    """The pin of this run as recorded in the manifest, "" when the run is unpinned."""
+    from scripts.symptom_eval.system_under_test import eval_host_pin
+
+    pin = eval_host_pin()
+    return f"{pin[0]}:{pin[1]}" if pin else ""
+
+
 def arm_command(args: argparse.Namespace) -> int:
     _require_paid(args, "A live run (system model, simulator)")
     if args.dry_run and _is_under(args.out, RESULTS_DIR):
@@ -520,6 +556,7 @@ def arm_command(args: argparse.Namespace) -> int:
         build_manifest(
             system_model=deps.system_model, simulator_model=deps.simulator_model, providers=(args.arm,),
             variant=args.vignettes, repeats=args.repeats, judges_enabled=False, seed=args.seed,
+            host_pin=_host_pin_label(),
         ),
         started_at=time.strftime("%Y-%m-%dT%H:%M:%S"),
     )
@@ -608,13 +645,17 @@ def _parser() -> argparse.ArgumentParser:
     gates.add_argument("--judge", action="store_true", help="Gate 2 judge arm (paid, optional).")
     gates.add_argument("--confirm-paid", action="store_true")
 
+    common(sub.add_parser("export-escalation", help="Write the enforce records as an escalation-checker checkpoint."))
     common(sub.add_parser("report", help="Assemble report.md and the verdict from the gate files."))
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    return {"arm": arm_command, "gates": gates_command, "report": report_command}[args.command](args)
+    return {
+        "arm": arm_command, "gates": gates_command, "report": report_command,
+        "export-escalation": export_escalation_command,
+    }[args.command](args)
 
 
 if __name__ == "__main__":
