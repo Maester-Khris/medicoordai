@@ -198,4 +198,23 @@ describe('MapNavBar', () => {
     click(button('Ask in symptom chat'))
     expect(onOpenChat).toHaveBeenCalledWith('my head hurts')
   })
+
+  describe('layout', () => {
+    it('go_and_at_location_sit_in_the_same_row_as_the_input_without_wrapping', () => {
+      render(fakeNav())
+      const row = askInput().parentElement!
+      expect(row.contains(button('Go')!)).toBe(true)
+      expect(row.contains(button('@location')!)).toBe(true)
+      expect(row.style.flexWrap).not.toBe('wrap')
+      expect(askInput().style.minWidth).toBe('0px')
+    })
+
+    it('the_bar_scrolls_inside_a_capped_card_instead_of_clipping_its_chips_and_undo', () => {
+      render(fakeNav({ canUndo: true, appliedChips: ['Hospitals', 'Within 3 km'] }))
+      const bar = askInput().closest('form')!.parentElement as HTMLElement
+      expect(bar.style.overflowY).toBe('auto')
+      expect(bar.style.maxHeight).toBe('100%')
+      expect(button('Undo')).toBeDefined()
+    })
+  })
 })

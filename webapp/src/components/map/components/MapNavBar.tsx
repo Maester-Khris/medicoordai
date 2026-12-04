@@ -105,6 +105,8 @@ export function MapNavBar(props: MapNavBarProps) {
     display: 'flex',
     flexDirection: 'column',
     gap: 8,
+    maxHeight: '100%',
+    overflowY: 'auto',
   }
 
   const inputStyle: CSSProperties = {
@@ -129,6 +131,7 @@ export function MapNavBar(props: MapNavBarProps) {
     cursor: 'pointer',
     minHeight: 36,
     minWidth: 36,
+    flexShrink: 0,
   }
 
   const chipStyle: CSSProperties = {
@@ -163,7 +166,7 @@ export function MapNavBar(props: MapNavBarProps) {
 
   return (
     <div style={barStyle}>
-      <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 8, flexWrap: 'nowrap', alignItems: 'center' }}>
         <input
           type="text"
           aria-label="Ask the map"
@@ -171,9 +174,16 @@ export function MapNavBar(props: MapNavBarProps) {
           maxLength={500}
           value={text}
           onChange={handleInputChange}
-          style={inputStyle}
+          style={{ ...inputStyle, flex: 1, minWidth: 0 }}
         />
         <button type="submit" style={buttonStyle}>Go</button>
+        <button
+          type="button"
+          onClick={() => setPlaceOpen(!placeOpen)}
+          style={buttonStyle}
+        >
+          @location
+        </button>
       </form>
 
       {showSuggestions && suggestions.length > 0 && (
@@ -198,14 +208,6 @@ export function MapNavBar(props: MapNavBarProps) {
       )}
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <button
-          type="button"
-          onClick={() => setPlaceOpen(!placeOpen)}
-          style={buttonStyle}
-        >
-          @location
-        </button>
-
         {placeOpen && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', width: '100%' }}>
             <input
