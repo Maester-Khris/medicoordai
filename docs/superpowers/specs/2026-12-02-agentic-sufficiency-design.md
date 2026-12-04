@@ -62,7 +62,7 @@ KnownFacts: facts by item_id            # missing is the default
 
 ### Stop rule
 Per turn, in this order. The first rule that fires decides.
-1. **Emergency bypass (unchanged):** red-flag floor match in enforce, or model `emergent`, goes to the existing path. The agent is skipped.
+1. **Emergency bypass:** a `triage_response` call on a text that matches the red-flag list (`find_red_flags` on the patient's words), whatever the red-flag floor mode, or a model `emergent` call, is never suppressed by the stop rule. With the floor in `enforce` the existing floor path runs and the agent is skipped; with the floor in `shadow` or `off` the model's classification call goes through, and the emergency mismatch rule applies as it does with the flag off. So `enforce` suppresses no classification call on a red-flag text that `off` would have let through. If the model makes no `triage_response` call on such a text, the stop rule still asks the next open item, as flag off sends a text follow-up. Amended 2026-12-04 after the E3 run found the stop rule suppressing the model's classification of "crushing chest pain" (no classification, no 911 line) while the floor was in `shadow`.
 2. **Cap:** `user_turns >= max_followups` or the token cap (`ctx.capped`). Classify now. If required items are still `missing` (cap with gaps) apply the safe failure below.
 3. **Covered:** every required item is `answered` or `declined`. Classify now (allowed on turn 1).
 4. **Otherwise ask:** code names the next `missing` item. The patient sees the model's own text only when its `asking` equals that item; otherwise code shows the item's fixed question. A model question about an item already `answered` or `declined` is therefore replaced, never shown (and counted, see Evaluation).
