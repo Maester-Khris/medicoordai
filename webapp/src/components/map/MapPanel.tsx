@@ -332,7 +332,7 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
             <LookupPin lat={manualPin.lat} lng={manualPin.lng} label={lookupLabel} />
           )}
           {manualPin && !isLookupPin && (
-            <Marker position={[manualPin.lat, manualPin.lng]} icon={manualPinIcon}>
+            <Marker position={[manualPin.lat, manualPin.lng]} icon={manualPinIcon} title="Search anchor" alt="Search anchor">
               <Tooltip
                 direction="top"
                 permanent={false}
@@ -865,7 +865,7 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
               ? `${triageCandidates.length} FACILITIES SHOWN`
               : isLookupVisit && resultsPending
                 ? '— FACILITIES'
-              : isLookupVisit || categoryFilter !== 'all'
+              : isLookupVisit || categoryFilter !== 'all' || openNow || open24h || openWeekends || waitTime !== 'all' || view.radius_km !== null
                 ? `${displayedFacilities.length} OF ${facilities.length} SHOWN`
                 : `${facilitiesLoading ? '—' : facilities.length} FACILITIES ACTIVE`
             }

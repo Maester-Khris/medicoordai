@@ -17,6 +17,7 @@ const H = vi.hoisted(() => ({
   proxArgs: [] as Array<[string, string, number | null | undefined]>,
   layer: null as unknown,
   layerRenders: 0,
+  events: null as null | { click?: (e: { latlng: { lat: number; lng: number } }) => void },
   fitProps: null as unknown,
   map: {
     setView: vi.fn(), flyTo: vi.fn(), fitBounds: vi.fn(), getSize: () => ({ x: 1000, y: 800 }), setZoom: vi.fn(),
@@ -26,8 +27,8 @@ const H = vi.hoisted(() => ({
 
 vi.mock('react-leaflet', () => ({
   MapContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  Marker: () => null, Tooltip: () => null, Popup: () => null, TileLayer: () => null, CircleMarker: () => null,
-  useMapEvents: () => null,
+  Marker: (props: { title?: string }) => <div data-testid="pin-marker" data-title={props.title ?? ''} />, Tooltip: () => null, Popup: () => null, TileLayer: () => null, CircleMarker: () => null,
+  useMapEvents: (handlers: { click?: (e: { latlng: { lat: number; lng: number } }) => void }) => { H.events = handlers; return null },
   useMap: () => H.map,
 }))
 vi.mock('./layers/MapFitBounds', () => ({ MapFitBounds: (props: unknown) => { H.fitProps = props; return null } }))
@@ -220,5 +221,24 @@ describe('MapPanel uncontrolled', () => {
     expect(layer().highlightedIds === undefined || layer().highlightedIds!.size === 0).toBe(true)
     expect((H.fitProps as { keepView?: boolean }).keepView).toBeFalsy()
     expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('badge_counts_what_is_drawn_when_open_now_or_a_radius_is_on', () => {
+    mountControlled(view({ openNow: true }))
+    expect(host.textContent).toMatch(/OF 4 SHOWN/)
+    expect(host.textContent).not.toContain('FACILITIES ACTIVE')
+    act(() => root?.unmount()); host.remove()
+    mountControlled(view({ radius_km: 5 }))
+    expect(host.textContent).toMatch(/OF 4 SHOWN/)
+    act(() => root?.unmount()); host.remove()
+    mountControlled(view())
+    expect(host.textContent).toContain('4 FACILITIES ACTIVE')
+  })
+
+  it('the_manual_pin_marker_has_an_accessible_name', () => {
+    mountControlled(view())
+    act(() => H.events!.click!({ latlng: { lat: 43.65, lng: -79.38 } }))
+    const titles = Array.from(host.querySelectorAll('[data-testid="pin-marker"]')).map(m => m.getAttribute('data-title'))
+    expect(titles).toContain('Search anchor')
   })
 })
