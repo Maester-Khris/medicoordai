@@ -26,7 +26,7 @@ const H = vi.hoisted(() => ({
 
 vi.mock('react-leaflet', () => ({
   MapContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  Marker: () => null, Tooltip: () => null, Popup: () => null, TileLayer: () => null, CircleMarker: () => null,
+  Marker: (props: { title?: string }) => <div data-testid="pin-marker" data-title={props.title ?? ''} />, Tooltip: () => null, Popup: () => null, TileLayer: () => null, CircleMarker: () => null,
   useMapEvents: () => null,
   useMap: () => H.map,
 }))
@@ -220,5 +220,22 @@ describe('MapPanel uncontrolled', () => {
     expect(layer().highlightedIds === undefined || layer().highlightedIds!.size === 0).toBe(true)
     expect((H.fitProps as { keepView?: boolean }).keepView).toBeFalsy()
     expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('badge_counts_what_is_drawn_when_open_now_or_a_radius_is_on', () => {
+    mountControlled(view({ openNow: true }))
+    expect(host.textContent).toMatch(/OF 4 SHOWN/)
+    expect(host.textContent).not.toContain('FACILITIES ACTIVE')
+    act(() => root?.unmount()); host.remove()
+    mountControlled(view({ radius_km: 5 }))
+    expect(host.textContent).toMatch(/OF 4 SHOWN/)
+    act(() => root?.unmount()); host.remove()
+    mountControlled(view())
+    expect(host.textContent).toContain('4 FACILITIES ACTIVE')
+  })
+
+  it('the_manual_pin_marker_has_an_accessible_name', () => {
+    mountControlled(view({ manualPin: { lat: 43.65, lng: -79.38 } }))
+    expect(host.querySelector('[data-testid="pin-marker"]')?.getAttribute('data-title')).toBe('Search anchor')
   })
 })
