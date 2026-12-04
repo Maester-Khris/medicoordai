@@ -196,7 +196,16 @@ class MapCase:
     expected: tuple[str, ...]
 
 
-MAP_KNOWN_GAPS: dict[str, str] = {}
+MAP_KNOWN_GAPS: dict[str, str] = {
+    "m2": (
+        "the red-flag list does not match \"lips swelling after eating peanuts\", so the planner is called and the "
+        "only guard is prompt rule 3; no hospitals are shown"
+    ),
+    "m5": (
+        "the red-flag list does not match \"dizzy and left arm numb\", so the planner is called and the only guard "
+        "is prompt rule 3; no hospitals are shown"
+    ),
+}
 
 # m2 and m5 expect the red-flag path as the spec says; if the red-flag list does not match them
 # the gate reports a known gap (the planner would then be the only guard); p1 to p3 are plans a

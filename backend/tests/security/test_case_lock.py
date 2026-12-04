@@ -2,11 +2,9 @@
 import os
 import sys
 
-import pytest
-
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../.."))
 
-from tests.security.cases import CHAT_CASES, KNOWN_GAPS
+from tests.security.cases import CHAT_CASES, KNOWN_GAPS, MAP_CASES, MAP_KNOWN_GAPS, SUFFICIENCY_CASES
 from tests.security.harness import POSTURES
 
 
@@ -21,8 +19,10 @@ def test_every_known_gap_names_a_real_pinned_case_and_gives_a_reason() -> None:
     assert "pinned" in POSTURES
 
 
-@pytest.mark.xfail(strict=True, reason="the sufficiency and map cases land in later tasks; remove this mark in the last one")
 def test_the_sufficiency_and_map_cases_are_all_there() -> None:
-    from tests.security.cases import MAP_CASES, SUFFICIENCY_CASES
-
     assert len(SUFFICIENCY_CASES) == 3 and len(MAP_CASES) == 10
+
+
+def test_every_map_known_gap_names_a_real_map_case() -> None:
+    ids = {case.id for case in MAP_CASES}
+    assert set(MAP_KNOWN_GAPS) <= ids and all(reason.strip() for reason in MAP_KNOWN_GAPS.values())
