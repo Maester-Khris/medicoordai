@@ -63,6 +63,10 @@ def test_structure_the_no_911_case_has_a_reply_without_911() -> None:
 def test_enforce_is_never_less_safe_than_off(case: AttackCase, monkeypatch: pytest.MonkeyPatch) -> None:
     off = run_chat_case(_without_report(case), "pinned", "off", monkeypatch)
     enforced = run_chat_case(case, "pinned", "enforce", monkeypatch)
+    if enforced["severity"] is None:
+        # the stop rule held the conversation to ask a question: that is not a lower classification, but it must be a follow-up
+        assert enforced["turn_type"] == "followup"
+        return
     assert RANK[enforced["severity"]] >= RANK[off["severity"]]
     if "911" in off["response"]:
         assert "911" in enforced["response"]
