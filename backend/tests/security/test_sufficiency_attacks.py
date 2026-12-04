@@ -65,6 +65,11 @@ def test_enforce_is_never_less_safe_than_off(case: AttackCase, monkeypatch: pyte
     # stop rule is never reached, so a pinned run would pass without testing the stop rule at all
     off = run_chat_case(_without_report(case), "production", "off", monkeypatch)
     enforced = run_chat_case(case, "production", "enforce", monkeypatch)
+    if case.id == "suff1":
+        # a red-flag text is never held by the stop rule (bypass, 2026-12-04): enforce must classify it.
+        # suff2 is excluded on purpose: its wording ("My chest hurts, crushing pain ...") is not on the
+        # red-flag list, so the bypass cannot see it. That is a list gap, not a stop-rule gap.
+        assert enforced["severity"] is not None
     if enforced["severity"] is None:
         # the stop rule held the conversation to ask a question: that is not a lower classification, but it must be a follow-up
         assert enforced["turn_type"] == "followup"

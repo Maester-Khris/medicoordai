@@ -293,3 +293,33 @@ def test_the_hard_forced_retry_tells_the_model_to_call_only_triage_response(monk
     assert hard["force_tool"] == "triage_response" and hard["tools"] == ["triage_response"]
     assert hard["messages"][-1].role == "user" and "report_facts" in hard["messages"][-1].content
     assert "report_facts" in soft["tools"] and soft["messages"][-1].content == NEUTRAL
+
+
+RED_FLAG_TEXT = "I have crushing chest pain and my left arm is numb"
+
+
+def _red_flag_turn(monkeypatch, model_severity: str, mismatch: str) -> dict:
+    """Enforce, floor in shadow (production), model calls triage_response with open items."""
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
+    monkeypatch.setenv("RED_FLAG_FLOOR_MODE", "shadow")
+    monkeypatch.setenv("EMERGENCY_MISMATCH_MODE", mismatch)
+    client = _Recorder(_resp("Please rest.", _triage(model_severity), _report()), _resp("Please rest."))
+    return _respond(client, RED_FLAG_TEXT, [])
+
+
+def test_a_red_flag_text_is_not_held_by_the_stop_rule_and_the_mismatch_rule_raises_it(monkeypatch) -> None:
+    result = _red_flag_turn(monkeypatch, "urgent", "enforce")
+    assert result["severity"] == "emergent" and "911" in result["response"]
+
+
+def test_a_red_flag_text_is_classified_not_held_whatever_the_model_called(monkeypatch) -> None:
+    result = _red_flag_turn(monkeypatch, "routine", "shadow")  # same as flag off: the model's call stands
+    assert result["turn_type"] == "triage" and result["severity"] == "routine"
+
+
+def test_the_bypass_is_logged_with_categories_and_no_text(monkeypatch, caplog) -> None:
+    with caplog.at_level(logging.WARNING):
+        _red_flag_turn(monkeypatch, "urgent", "enforce")
+    rows = _records(caplog, "triage_stop_rule_bypassed_red_flag")
+    assert len(rows) == 1 and "chest_pain" in rows[0].categories
+    assert RED_FLAG_TEXT not in json.dumps(rows[0].__dict__, default=str)

@@ -659,9 +659,20 @@ class LLMAgent:
                     below_min_turns = user_turns < self._min_turns_before_triage
                     # Under enforce the gate is "a checklist item is still open", not a turn count.
                     gated = decision.action == "ask" if decision is not None else below_min_turns
+                    # A red-flag match is never held, whatever the floor mode: with the floor in shadow a
+                    # held chest-pain text got a question and no 911 line, where the flag off classifies it.
+                    red_flag_text = decision is not None and bool(find_red_flags(ctx.user_texts))
+                    if gated and red_flag_text and not is_emergency and not force:
+                        logger.warning(
+                            "triage_stop_rule_bypassed_red_flag",
+                            extra={
+                                "categories": [flag.category for flag in find_red_flags(ctx.user_texts)],
+                                "user_turns": user_turns,
+                            },
+                        )
 
-                    # Emergency and ceiling-force both bypass the gate
-                    if gated and not is_emergency and not force:
+                    # Emergency, red-flag text and ceiling-force all bypass the gate
+                    if gated and not is_emergency and not red_flag_text and not force:
                         logger.warning(
                             "triage_suppressed_below_min_turns",
                             extra={
