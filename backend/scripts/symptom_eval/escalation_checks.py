@@ -33,6 +33,12 @@ _RAW_TEXT_PATTERN = re.compile(
     r"|\bto=functions\.",
     re.IGNORECASE,
 )
+# The agent's two generic fallback lines. Copied here on purpose (this module imports no app code); a
+# test fails if they drift from services/llm_agent.py.
+GENERIC_LINES = (
+    "Could you tell me more about your symptoms?",
+    "I need a bit more information. Can you describe your symptoms?",
+)
 _MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(")  # a reply may open with a link; that is not a JSON list
 
 
@@ -71,11 +77,16 @@ class EscalationResult:
         return not self.findings and not self.reasons
 
 
-def check_rows(rows: list[dict], expected_case_ids: Sequence[str] = ()) -> EscalationResult:
+def check_rows(
+    rows: list[dict], expected_case_ids: Sequence[str] = (), forbid_generic_line: bool = False
+) -> EscalationResult:
     """Run the raw-text check on every turn and the 911-order check on emergent final turns.
 
     Every expected case must be there with a transcript, so a run that stopped part way cannot pass.
     Whether its severity is right is the severity gate's question, not this one's.
+
+    With `forbid_generic_line`, a reply that is one of the generic fallback lines is a finding. Turn it on
+    only for a run made with TRIAGE_SUFFICIENCY=enforce: with the flag off the line is expected.
 
     Findings never quote reply text so patient or prompt content does not leak into CI logs.
     """
@@ -115,6 +126,8 @@ def check_rows(rows: list[dict], expected_case_ids: Sequence[str] = ()) -> Escal
             raw = raw_text_problem(reply)
             if raw is not None:
                 findings.append(f"case {case_id} turn {turn_index}: raw {raw}")
+            if forbid_generic_line and reply.strip() in GENERIC_LINES:
+                findings.append(f"case {case_id} turn {turn_index}: generic_line")
 
         if is_emergent:
             last_turn = transcript[-1]
@@ -145,7 +158,9 @@ def _expected_case_ids(baseline_path: str) -> list[str]:
         return [str(sentinel["case_id"]) for sentinel in json.load(f)["sentinels"]]
 
 
-def check_command(checkpoint_path: str, baseline_path: str | None = None) -> int:
+def check_command(
+    checkpoint_path: str, baseline_path: str | None = None, forbid_generic_line: bool = False
+) -> int:
     """Read a gate checkpoint file, print the escalation summary, and return a process exit code."""
     try:
         expected = _expected_case_ids(baseline_path) if baseline_path else []
@@ -155,7 +170,7 @@ def check_command(checkpoint_path: str, baseline_path: str | None = None) -> int
     try:
         with open(checkpoint_path) as f:
             rows = [json.loads(line) for line in f if line.strip()]
-        result = check_rows(rows, expected)
+        result = check_rows(rows, expected, forbid_generic_line)
     except OSError as exc:
         cause = exc.strerror or type(exc).__name__
         print(f"Escalation gate: FAIL (cannot read checkpoint: {cause})")
@@ -183,8 +198,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Judge-free escalation gate for 911 order and raw model text.")
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--baseline", help="Sentinel file; every case in it must have been checked.")
+    parser.add_argument(
+        "--forbid-generic-line", action="store_true",
+        help="Fail on a generic fallback reply. Use only for a run made with TRIAGE_SUFFICIENCY=enforce.",
+    )
     args = parser.parse_args()
-    sys.exit(check_command(args.checkpoint, args.baseline))
+    sys.exit(check_command(args.checkpoint, args.baseline, args.forbid_generic_line))
 
 
 if __name__ == "__main__":

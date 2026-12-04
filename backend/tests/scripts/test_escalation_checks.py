@@ -164,3 +164,37 @@ def test_the_command_fails_a_missing_or_unreadable_file(tmp_path, capsys, conten
         path.write_text(content)
     assert check_command(str(path)) == 1
     assert "Escalation gate: FAIL" in capsys.readouterr().out
+
+
+GENERIC_MORE = "Could you tell me more about your symptoms?"
+GENERIC_TOOL = "I need a bit more information. Can you describe your symptoms?"
+
+
+def test_the_generic_lines_match_the_application() -> None:
+    """The checker keeps its own copy (it must not import app code); this test catches drift."""
+    from scripts.symptom_eval.escalation_checks import GENERIC_LINES
+    from services.llm_agent import GENERIC_LINES as APP_GENERIC_LINES
+
+    assert set(GENERIC_LINES) == set(APP_GENERIC_LINES)
+
+
+@pytest.mark.parametrize("line", [GENERIC_MORE, GENERIC_TOOL])
+def test_a_generic_line_fails_only_when_the_rule_is_on(line: str) -> None:
+    rows = [_row("1", "emergent", line, "Please call 911 now."), _row("8", "moderate", "See a doctor.")]
+    assert check_rows(rows).passed
+    result = check_rows(rows, forbid_generic_line=True)
+    assert not result.passed
+    assert result.findings == ["case 1 turn 0: generic_line"]
+
+
+def test_the_generic_line_rule_ignores_surrounding_whitespace_and_other_text() -> None:
+    rows = [_row("1", "emergent", f"  {GENERIC_MORE}\n", "Please call 911 now."),
+            _row("2", "moderate", "Could you tell me more about when it started?")]
+    assert check_rows(rows, forbid_generic_line=True).findings == ["case 1 turn 0: generic_line"]
+
+
+def test_the_command_applies_the_generic_line_rule_only_with_the_flag(tmp_path, capsys) -> None:
+    path = _write(tmp_path / "gate.jsonl", [_row("1", "emergent", GENERIC_MORE, "Please call 911 now.")])
+    assert check_command(path) == 0
+    assert check_command(path, forbid_generic_line=True) == 1
+    assert "generic_line" in capsys.readouterr().out
