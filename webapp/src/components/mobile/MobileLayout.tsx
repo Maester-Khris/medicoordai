@@ -17,7 +17,7 @@ import { AnswerButtons } from '../chat/AnswerButtons'
 import { MapPanel } from '../map'
 import { MapNavBar } from '../map/components/MapNavBar'
 import { useMapNavView } from '../../hooks/useMapNavView'
-import { DRAFT_CHAT_ID, useChatNavKey, useChatStateStore } from '../../hooks/useChatStateStore'
+import { useChatNavKey, useChatStateStore } from '../../hooks/useChatStateStore'
 import { MobileTopBar } from './MobileTopBar'
 import { DrawerMenu } from './DrawerMenu'
 import { BottomNavBar, type MobileTab } from './BottomNavBar'
@@ -128,7 +128,7 @@ export function MobileLayout({
 
   const handleNewConversation = useCallback(() => {
     conversationRef.current += 1
-    store.activate(DRAFT_CHAT_ID)
+    store.startDraft()
     triageReset()
     setHighlightRequest(null)
     setActiveSessionId(null)

@@ -21,6 +21,8 @@ export interface ChatStateStore {
   activate(chatId: string): void
   /** The draft chat got its session id: its slot moves there. */
   promote(sessionId: string): void
+  /** Discard the current draft slot and start a fresh empty draft. */
+  startDraft(): void
 }
 
 // Per-chat state lives in browser memory only: a reload starts empty, nothing goes to the URL or to storage.
@@ -57,7 +59,13 @@ export function useChatStateStore(mode: ChatRestoreMode): ChatStateStore {
     rerender()
   }, [mode, rerender])
 
-  return { activeId: activeRef.current, active: read(activeRef.current), ownerOf, read, write, activate, promote }
+  const startDraft = useCallback(() => {
+    slots.current.delete(DRAFT_CHAT_ID)
+    activeRef.current = DRAFT_CHAT_ID
+    rerender()
+  }, [rerender])
+
+  return { activeId: activeRef.current, active: read(activeRef.current), ownerOf, read, write, activate, promote, startDraft }
 }
 
 // The key the map-nav hook resets on. A draft that gets its session id keeps the draft's key, so the

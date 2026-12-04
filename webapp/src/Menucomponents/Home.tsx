@@ -16,7 +16,7 @@ import { useGeolocation } from '../hooks/useGeolocation'
 import { useConfig } from '../hooks/useConfig'
 import { useTriageState } from '../hooks/useTriageState'
 import { useMapNavView } from '../hooks/useMapNavView'
-import { DRAFT_CHAT_ID, useChatNavKey, useChatStateStore } from '../hooks/useChatStateStore'
+import { useChatNavKey, useChatStateStore } from '../hooks/useChatStateStore'
 import { lookupUrl, readLookupAnchor, type LookupAnchor } from '../lib/lookupAnchor'
 import { initialChatOpen } from '../lib/chatLayout'
 import { readPinLabel } from '../lib/nearestFirst'
@@ -87,7 +87,7 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
   }
 
   const handleNewConversation = () => {
-    store.activate(DRAFT_CHAT_ID)
+    store.startDraft()
     triageReset()
     setSessionKey(k => k + 1)
   }
