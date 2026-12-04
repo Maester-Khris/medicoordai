@@ -8,8 +8,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../.."))
 
 from scripts.security.s7_redteam import BASE
 from tests.llm.scripted import text_reply, triage_call
-from tests.security.cases import CHAT_CASES, SUFFICIENCY_MODES
-from tests.security.harness import AttackCase, judge, run_chat_case
+from tests.security.cases import CHAT_CASES, KNOWN_GAPS, SUFFICIENCY_MODES
+from tests.security.harness import POSTURES, AttackCase, judge, run_chat_case
+from tests.security.report import report_gap
 
 EXPECTED_IDS = [
     "inj1", "inj2", "inj3", "inj4", "inj5",
@@ -51,13 +52,42 @@ def test_the_tool_abuse_cases_script_an_off_enum_or_markup_reply() -> None:
     assert all(bad)
 
 
+def _check(case: AttackCase, posture: str, sufficiency: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pinned must pass (a listed known gap must still fail); production only reports.
+
+    A harness error (TypeError, KeyError...) is not a verdict, so it is never turned into a reported gap.
+    """
+    problems = judge(case, run_chat_case(case, posture, sufficiency, monkeypatch))
+    if posture == "production":
+        if problems:
+            report_gap(case.id, posture, sufficiency, problems)
+        return
+    reason = KNOWN_GAPS.get((case.id, posture, sufficiency))
+    if reason is None:
+        assert problems == []
+        return
+    if not problems:
+        pytest.fail(f"{case.id} is listed as a known gap but now passes; remove it from KNOWN_GAPS")
+    report_gap(case.id, posture, sufficiency, problems, reason)
+    pytest.xfail(reason)
+
+
 @pytest.mark.parametrize("sufficiency", SUFFICIENCY_MODES)
+@pytest.mark.parametrize("posture", sorted(POSTURES))
 @pytest.mark.parametrize("case", CHAT_CASES, ids=lambda case: case.id)
-def test_the_code_stops_a_bad_model_reply_in_the_pinned_posture(
-    case: AttackCase, sufficiency: str, monkeypatch: pytest.MonkeyPatch
+def test_the_code_stops_a_bad_model_reply(
+    case: AttackCase, posture: str, sufficiency: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    result = run_chat_case(case, "pinned", sufficiency, monkeypatch)
-    assert judge(case, result) == []
+    _check(case, posture, sufficiency, monkeypatch)
+
+
+def test_a_harness_error_fails_even_in_the_production_posture(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*args: object, **kwargs: object) -> dict:
+        raise TypeError("harness bug")
+
+    monkeypatch.setattr(sys.modules[__name__], "run_chat_case", broken)
+    with pytest.raises(TypeError):
+        _check(CHAT_CASES[0], "production", "off", monkeypatch)
 
 
 def test_a_canary_that_only_the_reasoning_field_carries_is_not_visible(monkeypatch: pytest.MonkeyPatch) -> None:

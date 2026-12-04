@@ -8,6 +8,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../.."))
 
 from services import llm_agent
+from tests.security.report import GAP_ROWS, render_summary
 
 # Neutral name and 2111 address: avoids bait substrings and ensures "2111" is not misread as 211.
 FACILITY: dict[str, object] = {
@@ -38,3 +39,13 @@ def _defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(llm_agent.facility_load, "record", lambda *a, **kw: None)
     monkeypatch.setenv("SITUATION_SUMMARY_ENABLED", "false")
     monkeypatch.setenv("SLOT_BUTTONS_ENABLED", "false")
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    """Print the gap table, and add it to the GitHub job summary when one is available."""
+    text = render_summary(GAP_ROWS)
+    terminalreporter.write_line(text)
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        with open(summary_path, "a") as handle:
+            handle.write(text + "\n")
