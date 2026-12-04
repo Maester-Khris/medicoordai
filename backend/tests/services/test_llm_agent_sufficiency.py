@@ -281,3 +281,15 @@ def test_forced_turn_falls_back_to_a_hard_forced_call_when_the_model_skips_class
     result = _respond(client, NEUTRAL, _four_turns())
     assert client.calls[1]["force_tool"] == "triage_response"
     assert result["turn_type"] == "triage" and result["severity"] == "urgent"
+
+
+def test_the_hard_forced_retry_tells_the_model_to_call_only_triage_response(monkeypatch) -> None:
+    """Groq answers 400 when a forced call comes back as report_facts (not in that request's tools),
+    so the retry must offer triage_response only and say so in the last message."""
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
+    client = _Recorder(_resp(None, _all_reported(NEUTRAL)), _resp(None, _triage("moderate")), _resp("See a clinic."))
+    _respond(client, NEUTRAL, [])
+    soft, hard = client.calls[0], client.calls[1]
+    assert hard["force_tool"] == "triage_response" and hard["tools"] == ["triage_response"]
+    assert hard["messages"][-1].role == "user" and "report_facts" in hard["messages"][-1].content
+    assert "report_facts" in soft["tools"] and soft["messages"][-1].content == NEUTRAL

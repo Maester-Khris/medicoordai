@@ -170,6 +170,12 @@ EMERGENT_OPENER = "Please call 911 now."
 GENERIC_MORE_INFO = "Could you tell me more about your symptoms?"
 GENERIC_UNEXPECTED_TOOL = "I need a bit more information. Can you describe your symptoms?"
 GENERIC_LINES = (GENERIC_MORE_INFO, GENERIC_UNEXPECTED_TOOL)
+# Sent as the last message of the hard-forced retry under enforce. That call offers triage_response
+# only, and the enforce prompt tells the model to call report_facts: without this note Groq returned
+# HTTP 400 on 3 of 5 spiked retries when the model called report_facts anyway.
+HARD_FORCE_NOTE = (
+    "(System note: classify now by calling triage_response only. Do not call report_facts or any other tool.)"
+)
 
 
 def capped_reply(severity: str, facility: dict | None, capped: bool = True) -> str:
@@ -617,7 +623,7 @@ class LLMAgent:
 
         resp = await self._chat(
             ctx,
-            messages=messages,
+            messages=[*messages, LLMMessage(role="user", content=HARD_FORCE_NOTE)] if enforce and hard_force else messages,
             tools=tools,
             temperature=self._temperature,
             stop=self._stop_sequences,
