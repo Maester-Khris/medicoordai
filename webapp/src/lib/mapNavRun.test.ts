@@ -357,6 +357,19 @@ describe("mapNavRun", () => {
     expect(plain.categoryFilter).toBe("all")
   })
 
+  it("a_search_alone_highlights_the_nearest_result_and_an_emphasize_plan_keeps_its_own_ids", () => {
+    const facilities = [
+      makeFacility({ id: "far", name: "Far", category: "hospital", lat: 43.70, lng: -79.3832 }),
+      makeFacility({ id: "near", name: "Near", category: "hospital", lat: 43.6540, lng: -79.3832 }),
+    ]
+    const search = { action: "search_facilities", category: "hospital", open_now: false, origin: "user", radius_km: 10, sort: "distance", limit: 5 } as const
+    const alone = runMapPlan(baseView(), { steps: [search] }, facilities, ORIGINS).next
+    expect(alone.highlightedIds).toEqual(["near"])
+
+    const emphasized = runMapPlan(baseView(), { steps: [search, { action: "emphasize", targets: ["far"] }] }, facilities, ORIGINS).next
+    expect(emphasized.highlightedIds).toEqual(["far"])
+  })
+
   it("answer_never_ranks_by_wait", () => {
     const facilities = [
       makeFacility({

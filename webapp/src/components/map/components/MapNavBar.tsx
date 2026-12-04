@@ -170,7 +170,7 @@ export function MapNavBar(props: MapNavBarProps) {
         <input
           type="text"
           aria-label="Ask the map"
-          placeholder='Ask the map, e.g. "hospitals open now within 3 km"'
+          placeholder="Ask the map…"
           maxLength={500}
           value={text}
           onChange={handleInputChange}

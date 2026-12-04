@@ -217,4 +217,9 @@ describe('MapNavBar', () => {
       expect(button('Undo')).toBeDefined()
     })
   })
+
+  it('placeholder_is_short_enough_for_a_phone_input', () => {
+    render(fakeNav())
+    expect(askInput().placeholder.length).toBeLessThanOrEqual(20)
+  })
 })

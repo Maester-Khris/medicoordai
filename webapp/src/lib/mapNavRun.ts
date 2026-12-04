@@ -177,6 +177,7 @@ export function runMapPlan(
         next.nearestMode = false
         if (step.open_now) next.openNow = true
         if (step.category !== "all") next.categoryFilter = step.category
+        next.highlightedIds = sorted[0].item.id ? [sorted[0].item.id] : [] // the nearest result gets the marker ring
         nearestDistanceKm = sorted[0].km
         break
       }
