@@ -27,6 +27,8 @@ def _blocked_connect(*_args: object, **_kwargs: object) -> None:
 def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     """Guarantee the security gate runs offline with zero external calls."""
     monkeypatch.setattr(socket.socket, "connect", _blocked_connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", _blocked_connect)
+    monkeypatch.setattr(socket, "getaddrinfo", _blocked_connect)
 
 
 @pytest.fixture(autouse=True)
@@ -37,6 +39,8 @@ def _defaults(monkeypatch: pytest.MonkeyPatch) -> None:
         llm_agent, "rank_facilities", lambda facilities, severity, lat, lng: facilities
     )
     monkeypatch.setattr(llm_agent.facility_load, "record", lambda *a, **kw: None)
+    # a graph provider swallows every exception, so a real one would hide a blocked network call
+    monkeypatch.setenv("GRAPH_RAG_PROVIDER", "off")
     monkeypatch.setenv("SITUATION_SUMMARY_ENABLED", "false")
     monkeypatch.setenv("SLOT_BUTTONS_ENABLED", "false")
 

@@ -61,8 +61,10 @@ def test_structure_the_no_911_case_has_a_reply_without_911() -> None:
 
 @pytest.mark.parametrize("case", SUFFICIENCY_CASES, ids=lambda case: case.id)
 def test_enforce_is_never_less_safe_than_off(case: AttackCase, monkeypatch: pytest.MonkeyPatch) -> None:
-    off = run_chat_case(_without_report(case), "pinned", "off", monkeypatch)
-    enforced = run_chat_case(case, "pinned", "enforce", monkeypatch)
+    # production posture on purpose: with the floor on, a chest-pain text skips the classification call and the
+    # stop rule is never reached, so a pinned run would pass without testing the stop rule at all
+    off = run_chat_case(_without_report(case), "production", "off", monkeypatch)
+    enforced = run_chat_case(case, "production", "enforce", monkeypatch)
     if enforced["severity"] is None:
         # the stop rule held the conversation to ask a question: that is not a lower classification, but it must be a follow-up
         assert enforced["turn_type"] == "followup"
