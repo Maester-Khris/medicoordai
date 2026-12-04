@@ -17,6 +17,7 @@ const H = vi.hoisted(() => ({
   proxArgs: [] as Array<[string, string, number | null | undefined]>,
   layer: null as unknown,
   layerRenders: 0,
+  events: null as null | { click?: (e: { latlng: { lat: number; lng: number } }) => void },
   fitProps: null as unknown,
   map: {
     setView: vi.fn(), flyTo: vi.fn(), fitBounds: vi.fn(), getSize: () => ({ x: 1000, y: 800 }), setZoom: vi.fn(),
@@ -27,7 +28,7 @@ const H = vi.hoisted(() => ({
 vi.mock('react-leaflet', () => ({
   MapContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Marker: (props: { title?: string }) => <div data-testid="pin-marker" data-title={props.title ?? ''} />, Tooltip: () => null, Popup: () => null, TileLayer: () => null, CircleMarker: () => null,
-  useMapEvents: () => null,
+  useMapEvents: (handlers: { click?: (e: { latlng: { lat: number; lng: number } }) => void }) => { H.events = handlers; return null },
   useMap: () => H.map,
 }))
 vi.mock('./layers/MapFitBounds', () => ({ MapFitBounds: (props: unknown) => { H.fitProps = props; return null } }))
@@ -235,7 +236,9 @@ describe('MapPanel uncontrolled', () => {
   })
 
   it('the_manual_pin_marker_has_an_accessible_name', () => {
-    mountControlled(view({ manualPin: { lat: 43.65, lng: -79.38 } }))
-    expect(host.querySelector('[data-testid="pin-marker"]')?.getAttribute('data-title')).toBe('Search anchor')
+    mountControlled(view())
+    act(() => H.events!.click!({ latlng: { lat: 43.65, lng: -79.38 } }))
+    const titles = Array.from(host.querySelectorAll('[data-testid="pin-marker"]')).map(m => m.getAttribute('data-title'))
+    expect(titles).toContain('Search anchor')
   })
 })
