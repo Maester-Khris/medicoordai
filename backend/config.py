@@ -254,3 +254,13 @@ def trusted_ip_header() -> str:
     right-most hop) or x-real-ip, for a proxy that overwrites it. Anything else falls back to the default."""
     value = os.environ.get("TRUSTED_IP_HEADER", "").strip().lower()
     return value if value in ("x-forwarded-for", "x-real-ip") else "x-forwarded-for"
+
+
+def shared_tools_enabled() -> bool:
+    """Shared tools (path B) are off unless SHARED_TOOLS_ENABLED is 1 or true: off keeps today's behaviour."""
+    return os.environ.get("SHARED_TOOLS_ENABLED", "").strip().lower() in ("1", "true")
+
+
+def geoapify_transit_confirmed() -> bool:
+    """Transit times count as confirmed only after the Geoapify transit check (D5); until then they are estimates."""
+    return os.environ.get("GEOAPIFY_TRANSIT_CONFIRMED_ENABLED", "").strip().lower() in ("1", "true")

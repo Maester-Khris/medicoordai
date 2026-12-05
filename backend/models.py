@@ -469,3 +469,127 @@ class MapNavResponse(BaseModel):
         if self.reason is not None and self.outcome != "empty":
             raise ValueError("reason is only allowed when outcome is 'empty'")
         return self
+
+
+# ──────────────────────────────────────────────────────────────────────
+# Shared tool contracts (appended)
+# ──────────────────────────────────────────────────────────────────────
+VerificationStatus = Literal["verified", "unverified"]
+UnverifiedReason   = Literal["missing_contact_and_hours"]
+TravelTimeStatus   = Literal["confirmed", "estimated", "unknown"]
+TravelTimeSource   = Literal["geoapify_live", "recorded", "haversine_fallback", "unavailable"]
+TravelTimeReason   = Literal["ok", "rate_limited", "provider_error", "provider_timeout", "no_route",
+                             "missing_coords", "mode_unverified", "not_configured", "cap_exceeded", "deadline_exceeded"]
+MapCategoryFilter  = Literal["all", "hospital", "ambulatory", "residential"]
+
+
+class ToolLatLng(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+
+
+class SearchFacilitiesInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    origin: ToolLatLng
+    category: MapCategoryFilter = "all"
+    radius_km: int = Field(default=10, ge=1, le=50)
+    max_wait_minutes: int | None = Field(default=None, ge=0)
+    sort: Literal["distance"] = "distance"
+    limit: int = Field(default=10, ge=1, le=50)
+
+
+class FacilitySearchHit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    facility_id: str
+    name: str
+    category: FacilityCategory
+    address: str
+    phone: str | None
+    distance_km: float
+    wait_minutes: int | None
+    verification_status: VerificationStatus
+
+
+class SearchFacilitiesOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    facilities: list[FacilitySearchHit]
+    total_matched: int
+    truncated: bool
+
+
+class FacilityDetailsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    facility_ids: list[str]
+
+    @model_validator(mode="after")
+    def _ids_must_be_unique_and_bounded(self) -> "FacilityDetailsInput":
+        if len(self.facility_ids) < 1 or len(self.facility_ids) > 10:
+            raise ValueError("facility_ids must contain 1 to 10 items")
+        if len(set(self.facility_ids)) != len(self.facility_ids):
+            raise ValueError("facility_ids must be unique")
+        return self
+
+
+class FacilityDetail(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    facility_id: str
+    name: str
+    category: FacilityCategory
+    address: str
+    phone: str | None
+    distance_km: float
+    wait_minutes: int | None
+    verification_status: VerificationStatus
+    lat: float
+    lng: float
+    weekday_hours: list[str]
+    open_now: bool | None = None
+    unverified_reason: UnverifiedReason | None = None
+
+
+class FacilityDetailsOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    facilities: list[FacilityDetail]
+    not_found_ids: list[str]
+
+
+class TravelTimesInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    origin: ToolLatLng
+    facility_ids: list[str]
+    mode: TravelMode
+    allow_estimate_fallback: bool = True
+
+    @model_validator(mode="after")
+    def _ids_must_be_unique_and_bounded(self) -> "TravelTimesInput":
+        if not (1 <= len(self.facility_ids) <= 5):
+            raise ValueError("facility_ids must contain 1 to 5 items")
+        if len(set(self.facility_ids)) != len(self.facility_ids):
+            raise ValueError("facility_ids must be unique")
+        return self
+
+
+class TravelTimeResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    facility_id: str
+    minutes: int | None
+    status: TravelTimeStatus
+    source: TravelTimeSource
+    reason: TravelTimeReason
+    attempts: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def _status_minutes_consistency(self) -> "TravelTimeResult":
+        if self.status == "unknown" and self.minutes is not None:
+            raise ValueError("status 'unknown' requires minutes to be None")
+        if self.status != "unknown" and self.minutes is None:
+            raise ValueError(f"status '{self.status}' requires minutes to be an integer")
+        return self
+
+
+class TravelTimesOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: TravelMode
+    results: list[TravelTimeResult]
+    degraded: bool
