@@ -562,11 +562,11 @@ def _search_step(**over: Any) -> dict[str, Any]:
 
 
 def test_missing_search_radius_or_limit_gets_the_defaults_instead_of_rejecting_the_plan() -> None:
-    # Seen live: "walk-in clinics open now" sometimes came back with radius_km null, and the whole plan was thrown away.
+    # Seen live: "community health centres open now" (then a walk-in query) sometimes came back with radius_km null, and the whole plan was thrown away.
     facilities = [_make_facility("hosp-1", "Toronto General Hospital")]
     for over in ({"radius_km": None}, {"limit": None}, {"radius_km": None, "limit": None}):
         llm = FakeLLMClient(handler=lambda _m, _t, _f, o=over: _emit_tool_response({"steps": [_search_step(**o)]}))
-        res = asyncio.run(plan_map_request("walk-in clinics open now", LatLng(lat=43.65, lng=-79.38), facilities, llm))
+        res = asyncio.run(plan_map_request("community health centres open now", LatLng(lat=43.65, lng=-79.38), facilities, llm))
         assert res.outcome == "plan", over
         assert res.plan is not None
         step = res.plan.steps[0]
