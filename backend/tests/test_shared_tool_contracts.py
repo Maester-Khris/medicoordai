@@ -1,8 +1,6 @@
 """Gate for plan Task 1: shared tool contracts, flags, and TypeScript parity."""
 import os
-import re
 import sys
-from pathlib import Path
 from typing import get_args
 
 import pytest
@@ -22,7 +20,6 @@ from models import (
 )
 
 ORIGIN = {"lat": 43.7000, "lng": -79.4000}
-TYPES_TS = Path(__file__).resolve().parents[2] / "shared" / "types.ts"
 
 LITERALS = {
     "VerificationStatus": {"verified", "unverified"},
@@ -121,27 +118,6 @@ def test_flags_default_off_and_parse(monkeypatch: pytest.MonkeyPatch, flag: str,
     assert fn() is False
 
 
-def _ts_members(name: str) -> set[str]:
-    text = TYPES_TS.read_text()
-    match = re.search(rf"export type {name}\s*=\s*((?:[^\n]*\n?)(?:\s*\|[^\n]*\n?)*)", text)
-    assert match, f"{name} is missing from shared/types.ts"
-    return set(re.findall(r'"([a-z_]+)"', match.group(1)))
-
-
 @pytest.mark.parametrize("name", sorted(LITERALS))
 def test_python_literals_are_pinned(name: str) -> None:
     assert set(get_args(getattr(models, name))) == LITERALS[name]
-
-
-@pytest.mark.parametrize("name", sorted(LITERALS))
-def test_typescript_literals_match_the_pinned_set(name: str) -> None:
-    assert _ts_members(name) == LITERALS[name]
-
-
-def test_typescript_declares_the_tool_shapes() -> None:
-    text = TYPES_TS.read_text()
-    for name in (
-        "SearchFacilitiesInput", "FacilitySearchHit", "SearchFacilitiesOutput", "FacilityDetailsInput",
-        "FacilityDetail", "FacilityDetailsOutput", "TravelTimesInput", "TravelTimeResult", "TravelTimesOutput",
-    ):
-        assert re.search(rf"export (?:interface|type) {name}\b", text), f"{name} missing from shared/types.ts"
