@@ -14,7 +14,7 @@ if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
 from llm.base import BaseLLMClient, LLMMessage, LLMResponse, ToolDefinition
-from models import Facility, LatLng
+from models import Facility, LatLng, MapNavResponse
 from services.map_plan import MAP_PLAN_SYSTEM_PROMPT, parse_plan, plan_map_request, select_candidates
 
 
@@ -478,10 +478,81 @@ def test_unsupported_place_types_are_empty_without_a_model_call() -> None:
 
 def test_supported_queries_still_reach_the_model() -> None:
     facilities = [_make_facility("hosp-1", "Toronto General Hospital")]
-    for query in ("show hospitals", "Mount Sinai Hospital", "walk-in clinics near me"):
+    for query in ("show hospitals", "Mount Sinai Hospital", "community health centres near me"):
         llm = FakeLLMClient(handler=lambda _m, _t, _f: _emit_tool_response({"steps": [{"action": "set_category", "category": "hospital"}]}))
         asyncio.run(plan_map_request(query, None, facilities, llm))
         assert len(llm.calls) == 1, query
+
+
+def test_prompt_says_place_searches_are_not_clinical_advice() -> None:
+    # Seen live: "nearest clinic" got an empty plan because the model read rule 3 as clinical advice. Rule 3 must carve
+    # out requests for a KIND of place, and the prompt must not map "clinic" to ambulatory (the data has no walk-in type).
+    rule3 = MAP_PLAN_SYSTEM_PROMPT.split("3. ")[1].split("\n4. ")[0]
+    assert "place search" in rule3 and "not clinical advice" in rule3, "rule 3 must exempt searches for a kind of place"
+    assert "community health centre" in rule3 and "family health team" in rule3
+    assert "clinic" not in MAP_PLAN_SYSTEM_PROMPT.lower().replace("clinical", ""), "the prompt must not map clinic to a category"
+
+
+_KIND_FACILITIES = [
+    _make_facility("hosp-1", "Toronto General Hospital"),
+    _make_facility("np-1", "Davenport Perth Nurse Practitioner Led Clinic", category="ambulatory"),
+]
+_NO_MODEL = "model must not be called when the code decides"
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["nearest clinic", "clinics", "nearest walk-in clinic", "walking clinics near me", "urgent care", "WALK IN", "walk-in-clinic", "urgent-care", "walkin clinic", "walk-in clinics within 5 km"],
+)
+def test_kinds_the_data_lacks_are_refused_by_code_with_a_reason(query: str) -> None:
+    llm = FakeLLMClient(error=AssertionError(_NO_MODEL))
+    res = asyncio.run(plan_map_request(query, None, _KIND_FACILITIES, llm))
+    assert res.outcome == "empty" and res.plan is None and res.nearby_hospitals == []
+    assert res.reason == "kind_not_in_data"
+    assert llm.calls == []
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["urgent care hospital", "walk-in hospital", "mental health clinic", "addiction clinic", "hospitals within 5 km", "community health centres", "ambulatory care", "nearest nurse practitioner led clinic"],
+)
+def test_other_place_words_or_a_named_facility_still_reach_the_model(query: str) -> None:
+    llm = FakeLLMClient(handler=lambda _m, _t, _f: _emit_tool_response({"steps": [{"action": "set_category", "category": "hospital"}]}))
+    res = asyncio.run(plan_map_request(query, None, _KIND_FACILITIES, llm))
+    assert len(llm.calls) == 1, query
+    assert res.reason is None
+
+
+def test_red_flag_text_with_clinic_is_still_red_flag() -> None:
+    llm = FakeLLMClient(error=AssertionError(_NO_MODEL))
+    res = asyncio.run(plan_map_request("crushing chest pain, nearest walk-in clinic", None, _KIND_FACILITIES, llm))
+    assert res.outcome == "red_flag" and res.reason is None
+
+
+def test_unsupported_place_carries_its_reason() -> None:
+    llm = FakeLLMClient(error=AssertionError(_NO_MODEL))
+    res = asyncio.run(plan_map_request("nearest pharmacy", None, _KIND_FACILITIES, llm))
+    assert res.outcome == "empty" and res.reason == "unsupported_place"
+
+
+def test_an_empty_plan_from_the_model_has_no_reason() -> None:
+    llm = FakeLLMClient(handler=lambda _m, _t, _f: _emit_tool_response({"steps": []}))
+    res = asyncio.run(plan_map_request("show me something nice", None, _KIND_FACILITIES, llm))
+    assert res.outcome == "empty" and res.reason is None
+
+
+@pytest.mark.parametrize("outcome", ["plan", "red_flag", "unavailable"])
+def test_reason_is_only_allowed_on_an_empty_outcome(outcome: str) -> None:
+    with pytest.raises(ValueError):
+        MapNavResponse(outcome=outcome, reason="kind_not_in_data")
+    assert MapNavResponse(outcome="empty", reason="kind_not_in_data").reason == "kind_not_in_data"
+
+
+def test_kind_refusal_is_logged_with_its_reason(caplog: pytest.LogCaptureFixture) -> None:
+    llm = FakeLLMClient(error=AssertionError(_NO_MODEL))
+    with caplog.at_level(logging.INFO):
+        asyncio.run(plan_map_request("nearest clinic", None, _KIND_FACILITIES, llm))
+    assert any(getattr(r, "reason", None) == "kind_not_in_data" for r in caplog.records)
 
 
 def _search_step(**over: Any) -> dict[str, Any]:
