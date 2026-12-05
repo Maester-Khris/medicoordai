@@ -4,6 +4,7 @@ from fastapi import HTTPException
 
 import demo_db
 from config import demo_mode
+from cache import get_cached_facilities, set_cached_facilities
 from db import supabase_select
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,21 @@ def get_all_facilities(
     except Exception as e:
         logger.error("facilities_query_failed", extra={"error_type": type(e).__name__})
         raise HTTPException(status_code=503, detail="Database unavailable")
+
+
+def ensure_loaded() -> list[dict] | None:
+    """The cached facility list, reloaded from the database when the cache is cold or empty.
+
+    The cache has no expiry, and a warm-up that ran before the database had rows stores `[]`; an
+    empty cache is therefore treated as not warm, so it heals on the next call. Returns None when
+    nothing loads. A database failure raises (503) instead of looking like "no facilities".
+    """
+    cached, _ = get_cached_facilities()
+    if cached:
+        return cached
+    rows = get_all_facilities(category=None, severity=None)
+    set_cached_facilities(rows)
+    return rows or None
 
 
 def apply_wait_filter(

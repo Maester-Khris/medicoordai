@@ -30,24 +30,58 @@ def init_logging() -> None:
         static_fields={"environment": env, "service": "medicoord-api"},
     )
     handler.setFormatter(formatter)
+    handler.addFilter(CoordinateScrubFilter())
     root = logging.getLogger()
     root.handlers = []
     root.addHandler(handler)
     root.setLevel(logging.INFO)
 
 
-# lat and lng travel in query strings (/facilities/nearby, the lookup page): a visitor's position.
+# lat and lng travel in query strings (/facilities/nearby, the lookup page) and in JSON bodies and
+# tool arguments (origins): a visitor's position must reach neither logs nor error events.
 _COORDINATE = re.compile(r"((?:^|[?&#])(?:lat|lng)=)[^&#\s\"']*", re.IGNORECASE)
+_COORDINATE_JSON = re.compile(r'("(?:lat|lng)"\s*:\s*)-?\d+(?:\.\d+)?', re.IGNORECASE)
+_COORDINATE_KEYS = frozenset({"lat", "lng", "origin", "user_lat", "user_lng"})
+_REMOVED = "[removed]"
 
 
 def _scrub_coordinates(value: Any) -> Any:
     if isinstance(value, str):
-        return _COORDINATE.sub(r"\1[removed]", value)
+        value = _COORDINATE.sub(rf"\1{_REMOVED}", value)
+        return _COORDINATE_JSON.sub(rf'\1"{_REMOVED}"', value)
     if isinstance(value, dict):
-        return {key: _scrub_coordinates(item) for key, item in value.items()}
+        return {
+            key: _REMOVED if key in _COORDINATE_KEYS else _scrub_coordinates(item)
+            for key, item in value.items()
+        }
     if isinstance(value, (list, tuple)):
         return [_scrub_coordinates(item) for item in value]
     return value
+
+
+# Attributes every LogRecord has; anything else on a record came from `extra=`.
+_STANDARD_RECORD_FIELDS = frozenset(
+    logging.LogRecord("", 0, "", 0, "", (), None).__dict__
+) | {"message", "asctime"}
+
+
+class CoordinateScrubFilter(logging.Filter):
+    """Removes coordinates from a log record's message, arguments and extra fields.
+
+    Attached to the handlers, not to the root logger: a logger's filters do not run for records
+    that child loggers pass up to it.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = _scrub_coordinates(record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(_scrub_coordinates(arg) for arg in record.args)
+        elif isinstance(record.args, dict):
+            record.args = _scrub_coordinates(record.args)
+        for name in [n for n in vars(record) if n not in _STANDARD_RECORD_FIELDS]:
+            record.__dict__[name] = _scrub_coordinates({name: record.__dict__[name]})[name]
+        return True
 
 
 def _before_send(event: Any, hint: dict[str, Any]) -> Any:
