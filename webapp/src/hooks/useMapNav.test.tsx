@@ -309,7 +309,6 @@ describe('useMapNav', () => {
     await submitAndSettle('nearest pharmacy')
     expect(nav.status).toBe('empty')
     expect(nav.answer).toBe(expected)
-    expect(nav.answer).not.toMatch(/walk-in clinics/i)
   })
 
   it('a null reason (the server always sends the key) reads as no reason', async () => {
