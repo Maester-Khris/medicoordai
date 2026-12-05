@@ -372,6 +372,10 @@ def _nearest_emergent_hospitals(
 # when the map gains a real pharmacy category.
 _UNSUPPORTED_PLACE = re.compile(r"\b(pharmac\w*|drug\s?stores?|dentists?|dental|optometrists?|opticians?|physiotherap\w*)\b", re.IGNORECASE)
 
+# ponytail: keyword lists, kinds the data lacks (no walk-in clinic type exists); replaced by a subtype alias table in Sprint 27.
+_KIND_TRIGGER = re.compile(r"\b(walk[- ]?in|walking clinics?|urgent[- ]?care|clinics?)\b", re.IGNORECASE)
+_OTHER_PLACE_KIND = re.compile(r"\b(hospitals?|residential|long[- ]term|retirement|care home|community|health cent(?:re|er)s?|family health|mental|addiction|rehab\w*|ambulatory)\b", re.IGNORECASE)
+
 
 async def plan_map_request(
     query: str,
@@ -398,10 +402,15 @@ async def plan_map_request(
 
     if _UNSUPPORTED_PLACE.search(query):
         logger.info("map_plan_outcome", extra={"outcome": "empty", "reason": "unsupported_place"})
-        return MapNavResponse(outcome="empty", plan=None, nearby_hospitals=[])
+        return MapNavResponse(outcome="empty", plan=None, nearby_hospitals=[], reason="unsupported_place")
 
     candidates = select_candidates(query, facilities)
     known_ids = frozenset(entry["id"] for entry in candidates)
+
+    if _KIND_TRIGGER.search(query) and not _OTHER_PLACE_KIND.search(query) and not candidates:
+        logger.info("map_plan_outcome", extra={"outcome": "empty", "reason": "kind_not_in_data"})
+        return MapNavResponse(outcome="empty", plan=None, nearby_hospitals=[], reason="kind_not_in_data")
+
     user_payload = json.dumps(
         {
             "query": query,
