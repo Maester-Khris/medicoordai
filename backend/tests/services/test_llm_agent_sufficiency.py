@@ -131,7 +131,7 @@ def test_sufficiency_view_verifies_quotes_and_regex() -> None:
 # ---- enforce (Task 5) -------------------------------------------------------------------------
 
 from services.llm_agent import capped_reply_fingerprint
-from services.triage_state import SAFE_FAILURE_LINE, UNIVERSAL_QUESTIONS
+from services.triage_state import SAFE_FAILURE_LINE, SCREEN_QUESTION, UNIVERSAL_QUESTIONS
 
 GENERIC_LINES = (
     "Could you tell me more about your symptoms?",
@@ -164,17 +164,17 @@ def test_enforce_suppresses_classification_when_items_missing_and_asks_fixed_que
     client = _Recorder(_resp("Anything else going on?", _triage("routine"), _report()))
     result = _respond(client, NEUTRAL, HISTORY)  # 3 user turns: the old min-turn gate would let this through
     assert result["turn_type"] == "followup" and result["severity"] is None
-    assert result["response"] == UNIVERSAL_QUESTIONS["chest_pain"]
+    assert result["response"] == SCREEN_QUESTION
     assert result["sufficiency"]["replaced_question"] is True
     assert result["sufficiency"]["missing"][0] == "u:chest_pain" and len(result["sufficiency"]["missing"]) == 8
 
 
-def test_enforce_keeps_the_model_question_when_it_asks_for_the_next_missing_item(monkeypatch) -> None:
+def test_enforce_sends_the_fixed_screen_even_when_the_model_words_it_differently(monkeypatch) -> None:
     monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
-    client = _Recorder(_resp("Is there any pain in your chest?", _report(asking="u:chest_pain")))
+    client = _Recorder(_resp("Is there any pain in your chest?", _report(asking="u:screen")))
     result = _respond(client, NEUTRAL, [])
-    assert result["response"] == "Is there any pain in your chest?"
-    assert result["sufficiency"]["replaced_question"] is False and result["sufficiency"]["asking"] == "u:chest_pain"
+    assert result["response"] == SCREEN_QUESTION
+    assert result["sufficiency"]["replaced_question"] is True
 
 
 @pytest.mark.parametrize("response", [
@@ -185,7 +185,7 @@ def test_enforce_keeps_the_model_question_when_it_asks_for_the_next_missing_item
 def test_enforce_never_shows_generic_line(monkeypatch, response: LLMResponse) -> None:
     monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
     result = _respond(_Recorder(response), NEUTRAL, [])
-    assert result["response"] not in GENERIC_LINES and result["response"] == UNIVERSAL_QUESTIONS["chest_pain"]
+    assert result["response"] not in GENERIC_LINES and result["response"] == SCREEN_QUESTION
 
 
 def test_enforce_reclassifies_instead_of_generic_line_when_nothing_is_missing(monkeypatch) -> None:
@@ -203,7 +203,7 @@ def test_enforce_replaces_reask_of_answered_item(monkeypatch, caplog) -> None:
     client = _Recorder(_resp("Are you choking?", _report(facts, "u:choking")))
     with caplog.at_level(logging.INFO, logger="services.llm_agent"):
         result = _respond(client, text, [])
-    assert result["response"] == UNIVERSAL_QUESTIONS["chest_pain"]
+    assert result["response"] == SCREEN_QUESTION
     assert result["sufficiency"]["replaced_question"] is True
     assert len(_records(caplog, "sufficiency_reask_blocked")) == 1
 
@@ -226,7 +226,7 @@ def test_provider_without_report_facts_asks_until_cap_and_never_ends_routine(mon
 
 def test_cap_with_gaps_raises_routine_to_moderate_and_appends_line(monkeypatch) -> None:
     monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
-    history = [m for i in range(4) for m in ({"role": "user", "content": f"{NEUTRAL} {i}"}, {"role": "assistant", "content": "ok"})]
+    history = [m for i in range(5) for m in ({"role": "user", "content": f"{NEUTRAL} {i}"}, {"role": "assistant", "content": "ok"})]
     result = _respond(_Recorder(_resp(None, _triage("routine"), _report()), _resp("You are fine.")), NEUTRAL, history)
     assert result["severity"] == "moderate" and result["response"].endswith(SAFE_FAILURE_LINE)
     assert len(result["sufficiency"]["missing"]) == 8
@@ -235,7 +235,7 @@ def test_cap_with_gaps_raises_routine_to_moderate_and_appends_line(monkeypatch) 
 @pytest.mark.parametrize("severity", ["urgent", "emergent"])
 def test_cap_with_gaps_keeps_urgent_and_emergent(monkeypatch, severity: str) -> None:
     monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
-    history = [m for i in range(4) for m in ({"role": "user", "content": f"{NEUTRAL} {i}"}, {"role": "assistant", "content": "ok"})]
+    history = [m for i in range(5) for m in ({"role": "user", "content": f"{NEUTRAL} {i}"}, {"role": "assistant", "content": "ok"})]
     result = _respond(_Recorder(_resp(None, _triage(severity), _report()), _resp("Go now.")), NEUTRAL, history)
     assert result["severity"] == severity and SAFE_FAILURE_LINE not in result["response"]
 
@@ -263,7 +263,7 @@ def test_fingerprint_covers_the_safe_failure_line_only_when_enforcing(monkeypatc
 
 
 def _four_turns() -> list[dict]:
-    return [m for i in range(4) for m in ({"role": "user", "content": f"{NEUTRAL} {i}"}, {"role": "assistant", "content": "ok"})]
+    return [m for i in range(5) for m in ({"role": "user", "content": f"{NEUTRAL} {i}"}, {"role": "assistant", "content": "ok"})]
 
 
 def test_forced_turn_still_receives_the_report_so_covered_routine_stays_routine(monkeypatch) -> None:

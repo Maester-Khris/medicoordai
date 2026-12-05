@@ -26,6 +26,26 @@ UNIVERSAL_QUESTIONS: dict[str, str] = {
     "airway_swelling": "Is there any swelling of the throat or tongue?",
 }
 
+# One neutral question for all eight universal items, so it reads the same for a patient and a bystander
+# and a patient who has nothing to report clears the whole screen in one turn.
+SCREEN_ID = "u:screen"
+SCREEN_QUESTION = (
+    "Right now, is there any chest pain, trouble breathing, passing out, face drooping or slurred speech, "
+    "heavy bleeding, a seizure, choking, or swelling of the throat or tongue?"
+)
+
+# Plain words for the note shown when signs stay unconfirmed at the cap.
+SIGN_NAMES: dict[str, str] = {
+    "chest_pain": "chest pain",
+    "breathing": "trouble breathing",
+    "unresponsive": "passing out",
+    "stroke_signs": "face drooping or slurred speech",
+    "severe_bleeding": "heavy bleeding",
+    "seizure": "a seizure",
+    "choking": "choking",
+    "airway_swelling": "throat or tongue swelling",
+}
+
 SAFE_FAILURE_LINE = (
     "I could not confirm every safety question, so an in-person check is the safe choice. "
     "If this is an emergency, call 911. For other health help, call 211."
@@ -45,7 +65,7 @@ class VerifiedFact:
     item_id: str
     status: Literal["answered", "declined"]
     quote: str | None
-    basis: Literal["quote", "regex"]
+    basis: Literal["quote", "regex", "asked"]
 
 
 KnownFacts = dict[str, VerifiedFact]
@@ -84,6 +104,8 @@ def required_items(complaint_code: str | None, data: list[dict] | None = None) -
 def _valid_id(item_id: object) -> bool:
     if not isinstance(item_id, str):
         return False
+    if item_id == SCREEN_ID:
+        return True
     if item_id.startswith("u:"):
         return item_id[2:] in RED_FLAG_PATTERNS
     parts = item_id.split(":")
@@ -104,10 +126,14 @@ def verify_facts(reported: object, patient_texts: Sequence[str], regex_categorie
         needle = _normalise(quote)
         if not needle or item_id in known or not any(needle in h for h in haystacks):
             continue
+        if item_id == SCREEN_ID:  # a verified answer to the grouped screen covers each universal item
+            for category in RED_FLAG_PATTERNS:
+                known.setdefault(f"u:{category}", VerifiedFact(f"u:{category}", status, quote, "quote"))
+            continue
         known[item_id] = VerifiedFact(item_id, status, quote, "quote")
     for category in regex_categories:
         item_id = f"u:{category}"
-        if category in RED_FLAG_PATTERNS and item_id not in known:
+        if category in RED_FLAG_PATTERNS and (item_id not in known or known[item_id].basis != "regex"):
             known[item_id] = VerifiedFact(item_id, "answered", None, "regex")
     return known
 
@@ -116,15 +142,51 @@ def missing_items(required: Sequence[RequiredItem], known: KnownFacts) -> tuple[
     return tuple(i for i in required if i.item_id not in known)
 
 
+_SCREEN_ITEM = RequiredItem(SCREEN_ID, SCREEN_QUESTION, "universal", None)
+
+
 def decide(missing: Sequence[RequiredItem], user_turns: int, max_followups: int, token_capped: bool) -> Decision:
     gaps = tuple(missing)
     if not gaps:
         return Decision("classify", None, ())
     if token_capped or user_turns >= max_followups:
         return Decision("classify_with_gaps", None, gaps)
-    return Decision("ask", gaps[0], gaps)
+    # Universal items are asked together, as the one grouped screen, never one per turn.
+    return Decision("ask", _SCREEN_ITEM if gaps[0].source == "universal" else gaps[0], gaps)
 
 
-def apply_cap_floor(severity: str, missing_count: int) -> str:
-    """Gaps at the cap never leave a routine result; other severities are never lowered."""
-    return "moderate" if severity == "routine" and missing_count > 0 else severity
+def auto_decline_screen(known: KnownFacts, required: Sequence[RequiredItem]) -> KnownFacts:
+    """The patient answered the grouped screen but reported nothing verifiable: every universal item
+    still open is recorded as declined (never as answered), so it is not asked again and the cap rule sees it."""
+    out = dict(known)
+    for item in required:
+        if item.source == "universal" and item.item_id not in out:
+            out[item.item_id] = VerifiedFact(item.item_id, "declined", None, "asked")
+    return out
+
+
+def unconfirmed_items(required: Sequence[RequiredItem], known: KnownFacts) -> tuple[RequiredItem, ...]:
+    """Items missing or declined: the ones the patient never actually confirmed."""
+    return tuple(i for i in required if i.item_id not in known or known[i.item_id].status == "declined")
+
+
+def unconfirmed_note(items: Sequence[RequiredItem]) -> str:
+    """Plain words for the signs that stayed unconfirmed (complaint questions are not named here)."""
+    names = [SIGN_NAMES[i.item_id[2:]] for i in items if i.item_id.startswith("u:") and i.item_id[2:] in SIGN_NAMES]
+    if not names:
+        return "I could not confirm every safety question."
+    return f"I could not confirm whether there is any of these: {', '.join(names)}."
+
+
+def apply_cap_floor(severity: str, unconfirmed: Sequence[RequiredItem]) -> str:
+    """Unconfirmed items raise the result one step, never to emergent and never down.
+
+    routine becomes moderate; moderate becomes urgent when a life-threat item (a universal one, or a
+    complaint item at CTAS level 1) is unconfirmed. Proposed rule, needs owner sign-off.
+    """
+    if not unconfirmed:
+        return severity
+    if severity == "routine":
+        return "moderate"
+    life_threat = any(i.source == "universal" or i.ctas_level == 1 for i in unconfirmed)
+    return "urgent" if severity == "moderate" and life_threat else severity

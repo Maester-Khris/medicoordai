@@ -2,13 +2,19 @@ import pytest
 
 from services.red_flags import RED_FLAG_PATTERNS
 from services.triage_state import (
+    RequiredItem,
     SAFE_FAILURE_LINE,
+    SCREEN_ID,
+    SCREEN_QUESTION,
     UNIVERSAL_QUESTIONS,
     VerifiedFact,
     apply_cap_floor,
+    auto_decline_screen,
     decide,
     missing_items,
     required_items,
+    unconfirmed_items,
+    unconfirmed_note,
     verify_facts,
 )
 
@@ -130,7 +136,7 @@ def test_decide_covered_classifies_on_turn_one():
 
 
 def test_decide_asks_next_missing_in_order():
-    miss = required_items(None)[:3]
+    miss = required_items("003")[8:11]
     d = decide(miss, user_turns=1, max_followups=4, token_capped=False)
     assert d.action == "ask" and d.next_item == miss[0] and d.missing == miss
 
@@ -147,13 +153,86 @@ def test_decide_token_cap_with_gaps():
     assert decide(miss, user_turns=1, max_followups=4, token_capped=True).action == "classify_with_gaps"
 
 
-def test_apply_cap_floor():
-    assert apply_cap_floor("routine", 2) == "moderate"
-    for s in ("moderate", "urgent", "emergent"):
-        assert apply_cap_floor(s, 3) == s
-    for s in ("routine", "moderate", "urgent", "emergent"):
-        assert apply_cap_floor(s, 0) == s
-    assert apply_cap_floor("critical", 2) == "critical"
+def _universal(n=8):
+    return required_items(None)[:n]
+
+
+def _complaint(level):
+    return RequiredItem("c:T01:0", "Q?", "complaint", level)
+
+
+def test_apply_cap_floor_routine_becomes_moderate_only_with_something_unconfirmed():
+    assert apply_cap_floor("routine", (_complaint(3),)) == "moderate"
+    assert apply_cap_floor("routine", ()) == "routine"
+
+
+def test_apply_cap_floor_moderate_becomes_urgent_for_a_life_threat_item():
+    assert apply_cap_floor("moderate", _universal(1)) == "urgent"
+    assert apply_cap_floor("moderate", (_complaint(1),)) == "urgent"
+    assert apply_cap_floor("moderate", (_complaint(2),)) == "moderate"
+    assert apply_cap_floor("moderate", ()) == "moderate"
+
+
+def test_apply_cap_floor_never_lowers_and_never_reaches_emergent_from_a_gap():
+    for s in ("urgent", "emergent"):
+        assert apply_cap_floor(s, _universal()) == s
+    for s in ("routine", "moderate"):
+        assert apply_cap_floor(s, _universal()) != "emergent"
+    assert apply_cap_floor("critical", _universal()) == "critical"
+
+
+def test_the_first_question_is_one_grouped_screen_for_all_universal_items():
+    d = decide(_universal(), user_turns=0, max_followups=5, token_capped=False)
+    assert d.next_item.item_id == SCREEN_ID and d.next_item.question == SCREEN_QUESTION
+    assert SCREEN_QUESTION.count("?") == 1
+    for words in ("chest", "breathing", "face", "bleeding", "seizure", "chok", "swelling"):
+        assert words in SCREEN_QUESTION.lower()
+
+
+def test_screen_question_reads_the_same_for_a_patient_and_a_bystander():
+    import re
+    assert not re.search(r"\b(you|your|he|she|his|her|they|their)\b", SCREEN_QUESTION.lower())
+
+
+def test_a_verified_screen_fact_clears_every_universal_item_not_already_known():
+    known = verify_facts(
+        _report({"item_id": SCREEN_ID, "status": "answered", "quote": "no, none of that"}),
+        ["no, none of that"], regex_categories=["breathing"],
+    )
+    assert set(known) == {f"u:{c}" for c in RED_FLAG_PATTERNS}
+    assert known["u:breathing"].basis == "regex"  # the named sign keeps its own evidence
+    assert known["u:seizure"].status == "answered"
+
+
+def test_a_screen_fact_with_a_quote_not_in_the_patient_text_clears_nothing():
+    assert verify_facts(_report({"item_id": SCREEN_ID, "status": "answered", "quote": "nope"}), ["my head hurts"]) == {}
+
+
+def test_not_sure_on_the_screen_declines_all_eight():
+    known = verify_facts(_report({"item_id": SCREEN_ID, "status": "declined", "quote": "not sure"}), ["not sure"])
+    assert {f.status for f in known.values()} == {"declined"} and len(known) == 8
+
+
+def test_auto_decline_fills_only_what_is_unknown_and_marks_it_declined():
+    required = required_items(None)
+    known = verify_facts(None, ["chest pain"], regex_categories=["chest_pain"])
+    out = auto_decline_screen(known, required)
+    assert out["u:chest_pain"].status == "answered"
+    assert all(out[f"u:{c}"].status == "declined" for c in RED_FLAG_PATTERNS if c != "chest_pain")
+    assert all(f.basis == "asked" for k, f in out.items() if k != "u:chest_pain")
+
+
+def test_unconfirmed_items_are_missing_plus_declined():
+    required = required_items("003")
+    known = verify_facts(_report({"item_id": SCREEN_ID, "status": "declined", "quote": "not sure"}), ["not sure"])
+    ids = [i.item_id for i in unconfirmed_items(required, known)]
+    assert ids[:8] == [f"u:{c}" for c in RED_FLAG_PATTERNS] and all(i.startswith("c:003:") for i in ids[8:])
+
+
+def test_unconfirmed_note_names_the_signs_in_plain_words_and_ends_without_the_911_line():
+    note = unconfirmed_note(_universal(3))
+    assert "chest" in note.lower() and "breathing" in note.lower()
+    assert "911" not in note and "u:" not in note
 
 
 def test_safe_failure_line_ends_with_911_line():

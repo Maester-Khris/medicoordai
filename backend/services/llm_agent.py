@@ -53,13 +53,18 @@ from services.triage_eval import (
 )
 from services.triage_state import (
     SAFE_FAILURE_LINE,
+    SCREEN_ID,
+    SCREEN_QUESTION,
     Decision,
     KnownFacts,
     RequiredItem,
     apply_cap_floor,
+    auto_decline_screen,
     decide,
     missing_items,
     required_items,
+    unconfirmed_items,
+    unconfirmed_note,
     verify_facts,
 )
 
@@ -143,7 +148,10 @@ SUMMARY_TOKEN_RESERVE = 2000  # the room the extract call needs
 
 
 def triage_max_followups() -> int:
-    return int(os.environ.get("TRIAGE_MAX_FOLLOWUPS", "4"))
+    """Follow-ups before a forced classification. Enforced sufficiency defaults to 5 (the grouped screen
+    takes one turn, complaint questions the rest); an explicit setting wins in every mode."""
+    default = "5" if triage_sufficiency_mode() == "enforce" else "4"
+    return int(os.environ.get("TRIAGE_MAX_FOLLOWUPS", default))
 
 
 def triage_min_turns() -> int:
@@ -250,7 +258,10 @@ def capped_reply_fingerprint() -> str:
     so changing any wording starts a new configuration instead of silently mixing two."""
     sample_facility = {"name": "Sample Hospital", "address": "1 Sample St", "distanceKm": 1.0}
     # The line exists only under enforce, so the hash of every other configuration stays what it was.
-    extra = [SAFE_FAILURE_LINE] if triage_sufficiency_mode() == "enforce" else []
+    extra = (
+        [SAFE_FAILURE_LINE, SCREEN_QUESTION, unconfirmed_note(required_items(None)[:3])]
+        if triage_sufficiency_mode() == "enforce" else []
+    )
     return "\n".join([
         *extra, SAFETY_LINE, CAPPED_NOTE, REPLACED_NOTE, CAPPED_NO_RESULT, EMERGENT_OPENER,
         facility_fact(None, "emergent"), facility_fact(None, "moderate"), facility_fact(sample_facility, "urgent"),
@@ -272,6 +283,7 @@ class _TurnContext:
     spent_before: int = 0
     user_texts: list[str] = field(default_factory=list)  # every message the patient has sent, current last
     report_args: dict | None = None
+    screen_asked: bool = False  # the last assistant message was the grouped screen, so a reply to it just arrived
 
 
 def _parse_report_args(tool_calls: list[dict]) -> dict | None:
@@ -295,6 +307,7 @@ def _sufficiency_view(
     *,
     max_followups: int,
     token_capped: bool = False,
+    screen_asked: bool = False,
 ) -> tuple[KnownFacts, tuple[RequiredItem, ...], Decision]:
     """Pure sufficiency view for one turn: verified facts, required checklist, and stop-rule decision.
 
@@ -309,6 +322,8 @@ def _sufficiency_view(
         patient_texts,
         regex_categories=[f.category for f in find_red_flags(patient_texts)],
     )
+    if screen_asked:
+        known = auto_decline_screen(known, required)
     missing = missing_items(required, known)
     decision = decide(missing, user_turns, max_followups, token_capped)
     return known, required, decision
@@ -439,6 +454,8 @@ class LLMAgent:
 
         # The red-flag floor reads everything the patient has said, not only this message.
         ctx.user_texts = [m["content"] for m in history if m.get("role") == "user"] + [user_message]
+        last_assistant = next((m for m in reversed(history) if m.get("role") == "assistant"), None)
+        ctx.screen_asked = bool(last_assistant) and str(last_assistant.get("content", "")).strip() == SCREEN_QUESTION
         floor_mode = red_flag_floor_mode()
         flags = find_red_flags(ctx.user_texts) if floor_mode != "off" else []
         if flags and floor_mode == "enforce":
@@ -478,6 +495,7 @@ class LLMAgent:
                 user_turns,
                 max_followups=self._max_followups,
                 token_capped=ctx.capped,
+                screen_asked=ctx.screen_asked,
             )
             raw_asking = ctx.report_args.get("asking") if isinstance(ctx.report_args, dict) else None
             logger.warning(
@@ -506,7 +524,8 @@ class LLMAgent:
         asking = ctx.report_args.get("asking") if isinstance(ctx.report_args, dict) else None
         if isinstance(asking, str) and asking in known:
             logger.warning("sufficiency_reask_blocked", extra={"asking": asking})
-        keep = bool(text) and item is not None and asking == item.item_id
+        # The grouped screen always goes out in its fixed neutral words, never the model's version of it.
+        keep = bool(text) and item is not None and item.item_id != SCREEN_ID and asking == item.item_id
         question = None
         if keep:
             text, question, _ = _slot_turn(text, tool_calls) if slot_buttons_enabled() else (text, None, None)
@@ -639,7 +658,8 @@ class LLMAgent:
             ctx.report_args = _parse_report_args(resp.tool_calls)  # a retry without one keeps the earlier report
         known, _, decision = (
             _sufficiency_view(ctx.report_args, ctx.user_texts, user_turns,
-                              max_followups=self._max_followups, token_capped=ctx.capped)
+                              max_followups=self._max_followups, token_capped=ctx.capped,
+                              screen_asked=ctx.screen_asked)
             if enforce else ({}, (), None)
         )
         # With the flag off report_facts is not offered, so a stray call stays an unexpected tool call.
@@ -749,14 +769,16 @@ class LLMAgent:
         raised_for_gaps = False
         if triage_sufficiency_mode() == "enforce":
             # At the cap with checklist items still open, a routine result is not allowed to stand.
-            _, _, gap_decision = _sufficiency_view(
+            gap_known, gap_required, gap_decision = _sufficiency_view(
                 ctx.report_args, user_texts, user_turns, max_followups=self._max_followups, token_capped=ctx.capped,
+                screen_asked=ctx.screen_asked,
             )
-            if gap_decision.action == "classify_with_gaps":
-                floored = apply_cap_floor(severity, len(gap_decision.missing))
-                if floored != severity:
-                    logger.warning("sufficiency_cap_floor", extra={"from_severity": severity, "to_severity": floored})
-                    severity, reasoning, raised_for_gaps = floored, f"{reasoning}; safety items unconfirmed at the cap", True
+            unconfirmed = unconfirmed_items(gap_required, gap_known)
+            # Only when no question is left to ask (the cap, or every item answered or declined).
+            floored = apply_cap_floor(severity, unconfirmed) if gap_decision.action != "ask" else severity
+            if floored != severity:
+                logger.warning("sufficiency_cap_floor", extra={"from_severity": severity, "to_severity": floored})
+                severity, reasoning, raised_for_gaps = floored, f"{reasoning}; safety items unconfirmed", True
             gap_debug = _sufficiency_debug(gap_decision, ctx.report_args, False)
         logger.info(
             "triage_called",
@@ -818,7 +840,7 @@ class LLMAgent:
             response_text = capped_reply(severity, recommended_facility, capped=False)
 
         if raised_for_gaps:
-            response_text = f"{response_text} {SAFE_FAILURE_LINE}"
+            response_text = f"{response_text} {unconfirmed_note(unconfirmed)} {SAFE_FAILURE_LINE}"
 
         summary = await self._situation_summary(severity, user_texts, ctx)
 

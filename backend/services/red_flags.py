@@ -43,6 +43,7 @@ RED_FLAG_PATTERNS: dict[str, tuple[str, ...]] = {
         r"\bloss of consciousness\b",
         r"\b(?:won'?t|will not|can'?t be|cannot be) (?:wake|woken|react|respond)\b",
         r"\bnot (?:responding|reacting)\b",
+        r"\bout cold\b",  # pending clinician review; unambiguous unresponsive phrases only
     ),
     "stroke_signs": (
         r"(?<!heat )(?<!sun )\bstroke\b",

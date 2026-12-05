@@ -2,7 +2,7 @@ import re
 from typing import Literal
 
 from graph.base import GraphContext
-from services.triage_state import UNIVERSAL_QUESTIONS
+from services.triage_state import SCREEN_ID, SCREEN_QUESTION, UNIVERSAL_QUESTIONS
 
 _TAG = re.compile(r"</?[A-Za-z_][^<>]*>")  # a tag opens with a letter, so "SBP < 90" and "pH <7.2" are left alone
 _LINE_BREAKS = re.compile(r"\s*[\r\n]+\s*")
@@ -109,11 +109,17 @@ _SUFFICIENCY_TEMPLATE = (
     "Ask a follow-up only about an item that is not yet covered, naming it in asking "
     '(or "" when not asking). '
     "An item the patient has not clearly answered is not covered.\n"
+    "The safety screen is one question, asked once in fixed words by the system: u:screen. "
+    "Report u:screen as answered, quoting the patient's own denial, only when the patient clearly says none of it applies. "
+    "Report it as declined when they say they are not sure or will not say. "
+    "If the patient names one sign, report that sign's own id and leave u:screen out unless they also deny the rest. "
+    "Ask about the screen first; after it, ask about the complaint items.\n"
     "{universal_items}\n"
 )
 _SUFFICIENCY_BLOCK = _SUFFICIENCY_TEMPLATE.format(
     universal_items="\n".join(
-        f"- u:{category}: {question}" for category, question in UNIVERSAL_QUESTIONS.items()
+        [f"- {SCREEN_ID}: {SCREEN_QUESTION}"]
+        + [f"- u:{category}: {question}" for category, question in UNIVERSAL_QUESTIONS.items()]
     )
 )
 
