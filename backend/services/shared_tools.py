@@ -1,8 +1,8 @@
-"""Shared tool runtime: facility search and details.
+"""Shared tool runtime: facility search, details, and travel times.
 
 Why this exists: every tool call must respect a per-run call cap and deadline,
-record a small trace that never leaks location data, and share one verification
-rule. Travel times are intentionally not implemented here (Task 5b).
+record a small trace that never leaks location data, share one verification
+rule, and strictly label confirmed vs estimated vs unknown travel times.
 """
 
 from __future__ import annotations
@@ -20,10 +20,17 @@ from models import (
     FacilitySearchHit,
     SearchFacilitiesInput,
     SearchFacilitiesOutput,
+    TravelTimeReason,
+    TravelTimeResult,
+    TravelTimeSource,
+    TravelTimesInput,
+    TravelTimesOutput,
 )
+from services import routing, travel_time
 from services.facilities import ensure_loaded
 from services.proximity import haversine_km
-from services.routing import RouteFetchOutcome
+from services.recorded_routes import RecordedRouteProvider
+from services.routing import RouteFetchOutcome, RoutingNotConfigured
 from services.wait_cache import current_wait
 
 
@@ -40,6 +47,12 @@ class FacilitiesUnavailable(RuntimeError):
 
 
 RouteProvider = Callable[[dict, list[dict], str], Awaitable[list[RouteFetchOutcome]]]
+
+_ERROR_REASON_MAP: dict[str, TravelTimeReason] = {
+    "RateLimited": "rate_limited",
+    "Timeout": "provider_timeout",
+    "NoRoute": "no_route",
+}
 
 
 @dataclass(frozen=True)
@@ -83,7 +96,7 @@ class ToolContext:
 
 
 class ToolRuntime:
-    """Synchronous shared tool runtime for search and details."""
+    """Shared tool runtime for facility search, details, and travel times."""
 
     def __init__(self, ctx: ToolContext) -> None:
         self.ctx = ctx
@@ -130,6 +143,97 @@ class ToolRuntime:
         if phone or hours:
             return "verified", None
         return "unverified", "missing_contact_and_hours"
+
+    @staticmethod
+    def _fallback_result(
+        facility_id: str,
+        origin: dict[str, float],
+        row: dict,
+        mode: str,
+        allow_estimate_fallback: bool,
+        reason: TravelTimeReason,
+        attempts: int,
+    ) -> TravelTimeResult:
+        """Build an estimated or unknown travel-time result without reading any H3 cache."""
+        if not allow_estimate_fallback:
+            return TravelTimeResult(
+                facility_id=facility_id,
+                minutes=None,
+                status="unknown",
+                source="unavailable",
+                reason=reason,
+                attempts=attempts,
+            )
+        dist_km = haversine_km(origin["lat"], origin["lng"], row["lat"], row["lng"])
+        minutes = max(1, round(travel_time.estimate_minutes(dist_km, mode)))
+        return TravelTimeResult(
+            facility_id=facility_id,
+            minutes=minutes,
+            status="estimated",
+            source="haversine_fallback",
+            reason=reason,
+            attempts=attempts,
+        )
+
+    async def _call_route_provider(
+        self,
+        origin: dict[str, float],
+        facilities: list[dict],
+        mode: str,
+    ) -> tuple[list[RouteFetchOutcome], TravelTimeSource]:
+        """Enforce the per-run route cap and invoke the configured or default provider."""
+        if self.ctx.route_calls_used >= self.ctx.max_route_calls:
+            raise ToolCapExceeded("route call cap exceeded for get_travel_times")
+        self.ctx.route_calls_used += 1
+
+        provider = self.ctx.route_provider
+        if provider is not None:
+            source: TravelTimeSource = (
+                "recorded" if isinstance(provider, RecordedRouteProvider) else "geoapify_live"
+            )
+            outcomes = await provider(origin, facilities, mode)
+            return outcomes, source
+
+        outcomes = await routing.routes_with_meta(
+            origin,
+            facilities,
+            mode,
+            priority=self.ctx.priority,
+            retry_budget=self.ctx.retry_budget,
+        )
+        return outcomes, "geoapify_live"
+
+    @classmethod
+    def _result_from_outcome(
+        cls,
+        facility_id: str,
+        origin: dict[str, float],
+        row: dict,
+        mode: str,
+        allow_estimate_fallback: bool,
+        outcome: RouteFetchOutcome,
+        confirmed_source: TravelTimeSource,
+    ) -> TravelTimeResult:
+        """Convert one provider outcome into a confirmed, estimated, or unknown result."""
+        if outcome.route is not None and outcome.route.get("eta_minutes") is not None:
+            return TravelTimeResult(
+                facility_id=facility_id,
+                minutes=outcome.route["eta_minutes"],
+                status="confirmed",
+                source=confirmed_source,
+                reason="ok",
+                attempts=outcome.attempts,
+            )
+        reason = _ERROR_REASON_MAP.get(outcome.error_type or "", "provider_error")
+        return cls._fallback_result(
+            facility_id=facility_id,
+            origin=origin,
+            row=row,
+            mode=mode,
+            allow_estimate_fallback=allow_estimate_fallback,
+            reason=reason,
+            attempts=outcome.attempts,
+        )
 
     # -- public tools ----------------------------------------------------
 
@@ -258,6 +362,93 @@ class ToolRuntime:
                 retries=0,
             )
 
-    # Placeholder for Task 5b: get_travel_times is intentionally not implemented here.
-    # def get_travel_times(self, inp: TravelTimesInput) -> TravelTimesOutput:
-    #     raise NotImplementedError("travel times are added in Task 5b")
+    async def get_travel_times(self, inp: TravelTimesInput) -> TravelTimesOutput:
+        """Fetch confirmed or fallback travel times in input order with strict labelling."""
+        start = self._begin("get_travel_times")
+        facility_ids = tuple(inp.facility_ids)
+        status_counts: dict[str, int] = {}
+        attempts = 0
+        retries = 0
+        try:
+            rows = ensure_loaded()
+            if rows is None:
+                raise FacilitiesUnavailable("facility cache is not loaded")
+
+            by_id = {str(row.get("id")): row for row in rows}
+            origin_dict = {"lat": inp.origin.lat, "lng": inp.origin.lng}
+
+            results_by_id: dict[str, TravelTimeResult] = {}
+            routable: list[tuple[str, dict]] = []
+            for fid in inp.facility_ids:
+                row = by_id.get(fid)
+                if row is None or row.get("lat") is None or row.get("lng") is None:
+                    results_by_id[fid] = TravelTimeResult(
+                        facility_id=fid,
+                        minutes=None,
+                        status="unknown",
+                        source="unavailable",
+                        reason="missing_coords",
+                        attempts=0,
+                    )
+                else:
+                    routable.append((fid, row))
+
+            if routable:
+                if inp.mode == "bus" and not config.geoapify_transit_confirmed():
+                    for fid, row in routable:
+                        results_by_id[fid] = self._fallback_result(
+                            facility_id=fid,
+                            origin=origin_dict,
+                            row=row,
+                            mode=inp.mode,
+                            allow_estimate_fallback=inp.allow_estimate_fallback,
+                            reason="mode_unverified",
+                            attempts=0,
+                        )
+                else:
+                    routable_rows = [row for _, row in routable]
+                    try:
+                        outcomes, confirmed_source = await self._call_route_provider(
+                            origin_dict, routable_rows, inp.mode
+                        )
+                    except RoutingNotConfigured:
+                        for fid, row in routable:
+                            results_by_id[fid] = self._fallback_result(
+                                facility_id=fid,
+                                origin=origin_dict,
+                                row=row,
+                                mode=inp.mode,
+                                allow_estimate_fallback=inp.allow_estimate_fallback,
+                                reason="not_configured",
+                                attempts=0,
+                            )
+                    else:
+                        for (fid, row), outcome in zip(routable, outcomes):
+                            results_by_id[fid] = self._result_from_outcome(
+                                facility_id=fid,
+                                origin=origin_dict,
+                                row=row,
+                                mode=inp.mode,
+                                allow_estimate_fallback=inp.allow_estimate_fallback,
+                                outcome=outcome,
+                                confirmed_source=confirmed_source,
+                            )
+
+            results = [results_by_id[fid] for fid in inp.facility_ids]
+            for res in results:
+                status_counts[res.status] = status_counts.get(res.status, 0) + 1
+                attempts += res.attempts
+                retries += max(0, res.attempts - 1)
+
+            degraded = any(res.status != "confirmed" for res in results)
+            return TravelTimesOutput(mode=inp.mode, results=results, degraded=degraded)
+        finally:
+            self._record(
+                start=start,
+                tool="get_travel_times",
+                origin_present=True,
+                facility_ids=facility_ids,
+                status_counts=status_counts,
+                attempts=attempts,
+                retries=retries,
+            )
