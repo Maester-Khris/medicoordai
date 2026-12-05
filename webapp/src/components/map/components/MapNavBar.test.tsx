@@ -30,8 +30,8 @@ let root: Root | null = null
 let host: HTMLDivElement
 const onOpenChat = vi.fn()
 
-function render(nav: UseMapNavResult, mode: MapNavMode = 'enforce'): void {
-  act(() => root!.render(<MapNavBar mode={mode} nav={nav} facilities={FACILITIES} onOpenChat={onOpenChat} />))
+function render(nav: UseMapNavResult, mode: MapNavMode = 'enforce', draftResetKey = 0): void {
+  act(() => root!.render(<MapNavBar mode={mode} nav={nav} facilities={FACILITIES} onOpenChat={onOpenChat} draftResetKey={draftResetKey} />))
 }
 function setValue(el: HTMLInputElement, value: string): void {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
@@ -221,5 +221,18 @@ describe('MapNavBar', () => {
   it('placeholder_is_short_enough_for_a_phone_input', () => {
     render(fakeNav())
     expect(askInput().placeholder.length).toBeLessThanOrEqual(20)
+  })
+})
+
+describe('MapNavBar unsent draft', () => {
+  it('is discarded when the draft reset key changes (New conversation), kept otherwise', () => {
+    const nav = fakeNav()
+    render(nav, 'enforce', 0)
+    setValue(askInput(), 'hospitals within 5 km')
+    render(nav, 'enforce', 0)
+    expect(askInput().value).toBe('hospitals within 5 km')
+    render(nav, 'enforce', 1)
+    expect(askInput().value).toBe('')
+    expect(nav.submit).not.toHaveBeenCalled()
   })
 })

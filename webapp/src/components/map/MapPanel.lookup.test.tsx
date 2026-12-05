@@ -102,7 +102,7 @@ describe('lookup arrival on desktop', () => {
     expect(layer().displayedFacilities).toHaveLength(3)
     expect(chip('All').textContent?.trim()).toBe('All (3)')
     expect(chip('Hospital').textContent?.trim()).toBe('Hospital')
-    expect(chip('Walk-in').textContent?.trim()).toBe('Walk-in')
+    expect(chip('Community care').textContent?.trim()).toBe('Community care')
     expect(chip('Residential').textContent?.trim()).toBe('Residential')
   })
 
