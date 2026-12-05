@@ -17,6 +17,7 @@ Goal: let visitors navigate and explore the map by typed text through one valida
 ## Non-goals
 - Ranked walk-in clinics by wait time, map comparison, or other extra map actions (first to cut per `CHANGELOG.md`).
 - Landscape layouts and sheet coverage (M-024, M-025).
+- Place-type subtypes: a `subtype` derived from the source facility type, an alias table (stdlib `difflib` with a defined guard), the three outcomes (matched, known kind the data lacks, unknown) and any enrichment of the source data. Sprint 26 only refuses walk-in and clinic requests honestly and renames the labels (the data has no walk-in type); the subtype groundwork is Sprint 27 and the rest later. Recorded 2026-12-05, not built here.
 - Multi-step loop agent, security gate (separate Sprint 26 item 5 spec), or any change to triage severity (`routine | moderate | urgent | emergent`).
 - New npm packages, new Python dependencies, accounts, or Supabase work/tables (guest demo via `X-Guest-Id`).
 - Any clinical safety claim; no clinician has reviewed `RED_FLAG_PATTERNS`.
