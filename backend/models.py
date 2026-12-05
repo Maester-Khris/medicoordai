@@ -454,9 +454,18 @@ class MapNavRequest(BaseModel):
 
 
 MapNavOutcome = Literal["plan", "red_flag", "empty", "unavailable"]
+MapNavReason = Literal["unsupported_place", "kind_not_in_data"]
 
 
 class MapNavResponse(BaseModel):
     outcome:          MapNavOutcome
     plan:             MapNavPlan | None = None
     nearby_hospitals: list[FacilityCandidate] = Field(default_factory=list)
+    # Set only on "empty" when the code, not the model, decided (before any model call).
+    reason:           MapNavReason | None = None
+
+    @model_validator(mode="after")
+    def _reason_only_with_empty(self) -> "MapNavResponse":
+        if self.reason is not None and self.outcome != "empty":
+            raise ValueError("reason is only allowed when outcome is 'empty'")
+        return self
