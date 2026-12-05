@@ -37,7 +37,7 @@ function chipLabel(step: MapNavStep): string {
     case "set_category": {
       switch (step.category) {
         case "hospital": return "Hospitals"
-        case "ambulatory": return "Ambulatory"
+        case "ambulatory": return "Community care"
         case "residential": return "Residential"
         case "all": return "All facilities"
       }

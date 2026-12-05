@@ -106,6 +106,13 @@ describe('useMapNav', () => {
     expect(body.has_user_coords).toBe(true) // ORIGINS.user is set in this harness
   })
 
+  it('the_applied_chip_for_the_ambulatory_category_says_community_care', async () => {
+    apiFetchMock.mockResolvedValue(planResponse({ steps: [{ action: 'set_category', category: 'ambulatory' }] }))
+    mount()
+    await submitAndSettle()
+    expect(nav.appliedChips).toEqual(['Community care'])
+  })
+
   it('valid_plan_applies_once_and_snapshots_before_apply', async () => {
     apiFetchMock.mockResolvedValue(planResponse(CATEGORY_HOSPITAL))
     mount()
