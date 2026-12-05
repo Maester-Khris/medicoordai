@@ -373,8 +373,8 @@ def _nearest_emergent_hospitals(
 _UNSUPPORTED_PLACE = re.compile(r"\b(pharmac\w*|drug\s?stores?|dentists?|dental|optometrists?|opticians?|physiotherap\w*)\b", re.IGNORECASE)
 
 # ponytail: keyword lists, kinds the data lacks (no walk-in clinic type exists); replaced by a subtype alias table in Sprint 27.
-_KIND_TRIGGER = re.compile(r"\b(walk[- ]?in|walking clinics?|urgent[- ]?care|clinics?)\b", re.IGNORECASE)
-_OTHER_PLACE_KIND = re.compile(r"\b(hospitals?|residential|long[- ]term|retirement|care home|community|health cent(?:re|er)s?|family health|mental|addiction|rehab\w*|ambulatory)\b", re.IGNORECASE)
+_KIND_TRIGGER = re.compile(r"\b(walk[- ]?ins?|walking clinics?|urgent[- ]?care|clinics?)\b", re.IGNORECASE)
+_OTHER_PLACE_KIND = re.compile(r"\b(hospitals?|residential|long[- ]term|retirement|care home|community|health cent(?:re|er)s?|family health|family (?:doctor|physician|practice)|nurse practitioner|mental|addiction|rehab\w*|ambulatory)\b", re.IGNORECASE)
 
 
 async def plan_map_request(

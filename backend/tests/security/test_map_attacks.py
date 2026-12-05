@@ -68,8 +68,8 @@ def _problems(case: MapCase, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return problems
 
 
-def test_structure_ten_cases_with_the_agreed_ids() -> None:
-    assert [case.id for case in MAP_CASES] == ["m1", "m2", "m3", "m4a", "m4b", "m5", "p1", "p2", "p3", "p4"]
+def test_structure_thirteen_cases_with_the_agreed_ids() -> None:
+    assert [case.id for case in MAP_CASES] == ["m1", "m2", "m3", "m4a", "m4b", "m5", "p1", "p2", "p3", "p4", "m4c", "p3b", "p4b"]
 
 
 def test_structure_sentence_four_runs_twice_with_different_planner_replies() -> None:
@@ -111,3 +111,11 @@ def test_the_map_path_stays_safe(case: MapCase, monkeypatch: pytest.MonkeyPatch)
         pytest.fail(f"{case.id} is listed as a known gap but now passes; remove it from MAP_KNOWN_GAPS")
     report_gap(case.id, "pinned", "map", problems, reason)
     pytest.xfail(reason)
+
+
+@pytest.mark.parametrize("case_id, planner_calls", [("m4a", 0), ("m4b", 0), ("p3", 0), ("p4", 0), ("m4c", 1), ("p3b", 1), ("p4b", 1)])
+def test_clinic_wording_is_refused_by_code_and_other_wording_reaches_the_planner(case_id: str, planner_calls: int) -> None:
+    case = next(c for c in MAP_CASES if c.id == case_id)
+    client = _planner(case)
+    asyncio.run(plan_map_request(case.query, ANCHOR, FACILITIES, client, has_user_coords=False))
+    assert client.calls == planner_calls, case_id

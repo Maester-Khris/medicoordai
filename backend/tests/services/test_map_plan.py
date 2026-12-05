@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 BACKEND_DIR = os.path.join(os.path.dirname(__file__), "..", "..")
 if BACKEND_DIR not in sys.path:
@@ -502,7 +503,7 @@ _NO_MODEL = "model must not be called when the code decides"
 
 @pytest.mark.parametrize(
     "query",
-    ["nearest clinic", "clinics", "nearest walk-in clinic", "walking clinics near me", "urgent care", "WALK IN", "walk-in-clinic", "urgent-care", "walkin clinic", "walk-in clinics within 5 km"],
+    ["nearest clinic", "clinics", "nearest walk-in clinic", "walking clinics near me", "urgent care", "WALK IN", "walk-in-clinic", "urgent-care", "walkin clinic", "walk-in clinics within 5 km", "walk-ins near me"],
 )
 def test_kinds_the_data_lacks_are_refused_by_code_with_a_reason(query: str) -> None:
     llm = FakeLLMClient(error=AssertionError(_NO_MODEL))
@@ -514,7 +515,7 @@ def test_kinds_the_data_lacks_are_refused_by_code_with_a_reason(query: str) -> N
 
 @pytest.mark.parametrize(
     "query",
-    ["urgent care hospital", "walk-in hospital", "mental health clinic", "addiction clinic", "hospitals within 5 km", "community health centres", "ambulatory care", "nearest nurse practitioner led clinic"],
+    ["urgent care hospital", "walk-in hospital", "mental health clinic", "addiction clinic", "hospitals within 5 km", "community health centres", "ambulatory care", "nearest nurse practitioner led clinic", "nurse practitioner clinic", "family doctor clinic", "walk-in clinic in Toronto General"],
 )
 def test_other_place_words_or_a_named_facility_still_reach_the_model(query: str) -> None:
     llm = FakeLLMClient(handler=lambda _m, _t, _f: _emit_tool_response({"steps": [{"action": "set_category", "category": "hospital"}]}))
@@ -543,7 +544,7 @@ def test_an_empty_plan_from_the_model_has_no_reason() -> None:
 
 @pytest.mark.parametrize("outcome", ["plan", "red_flag", "unavailable"])
 def test_reason_is_only_allowed_on_an_empty_outcome(outcome: str) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValidationError):
         MapNavResponse(outcome=outcome, reason="kind_not_in_data")
     assert MapNavResponse(outcome="empty", reason="kind_not_in_data").reason == "kind_not_in_data"
 
@@ -562,7 +563,7 @@ def _search_step(**over: Any) -> dict[str, Any]:
 
 
 def test_missing_search_radius_or_limit_gets_the_defaults_instead_of_rejecting_the_plan() -> None:
-    # Seen live: "community health centres open now" (then a walk-in query) sometimes came back with radius_km null, and the whole plan was thrown away.
+    # Seen live: "community health centres open now" (the original live query was a walk-in one, now refused) sometimes came back with radius_km null, and the whole plan was thrown away.
     facilities = [_make_facility("hosp-1", "Toronto General Hospital")]
     for over in ({"radius_km": None}, {"limit": None}, {"radius_km": None, "limit": None}):
         llm = FakeLLMClient(handler=lambda _m, _t, _f, o=over: _emit_tool_response({"steps": [_search_step(**o)]}))
