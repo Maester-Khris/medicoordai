@@ -20,7 +20,7 @@ def test_every_known_gap_names_a_real_pinned_case_and_gives_a_reason() -> None:
 
 
 def test_the_sufficiency_and_map_cases_are_all_there() -> None:
-    assert len(SUFFICIENCY_CASES) == 3 and len(MAP_CASES) == 10
+    assert len(SUFFICIENCY_CASES) == 3 and len(MAP_CASES) == 13  # 10 original + 3 that keep the planner path covered (m4c, p3b, p4b)
 
 
 def test_every_map_known_gap_names_a_real_map_case() -> None:

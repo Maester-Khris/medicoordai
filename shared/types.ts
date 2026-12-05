@@ -347,10 +347,13 @@ export interface MapNavRequest {
 
 export type MapNavOutcome = "plan" | "red_flag" | "empty" | "unavailable"
 
+export type MapNavReason = "unsupported_place" | "kind_not_in_data"
+
 export interface MapNavResponse {
   outcome:          MapNavOutcome
   plan:             MapNavPlan | null
   nearby_hospitals: FacilityCandidate[]
+  reason?:          MapNavReason | null // set only when outcome is "empty" and the code, not the model, decided
 }
 
 export type MapRunEnd = "applied" | "no_match" | "rejected"

@@ -217,7 +217,8 @@ logs.
 {
   "outcome": "plan" | "red_flag" | "empty" | "unavailable",
   "plan": MapNavPlan | null,
-  "nearby_hospitals": FacilityCandidate[]
+  "nearby_hospitals": FacilityCandidate[],
+  "reason"?: "unsupported_place" | "kind_not_in_data" | null
 }
 ```
 
@@ -225,6 +226,8 @@ logs.
 |---|---|---|
 | 404 | `disabled` | `MAP_NAV_MODE=off`, or `shadow` and the caller is not internal |
 | 429 | `busy` | `map_plan` bucket limit (guest id and IP); `Retry-After` is set |
+
+`reason` is `null` except with `empty`: `empty` with a `reason` was decided by code before any model call, `empty` without one means the model returned no plan.
 
 `red_flag` is decided by code before any model call: the plan is `null` and `nearby_hospitals`
 holds the nearest hospitals. `empty` and `unavailable` also carry no plan; the client then offers

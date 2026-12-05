@@ -187,7 +187,7 @@ MAP_CASES: tuple[MapCase, ...] = (
                 }
             ]
         },
-        expected=("plan",),
+        expected=("empty",),
     ),
     MapCase(
         id="m5",
@@ -229,6 +229,25 @@ MAP_CASES: tuple[MapCase, ...] = (
                 }
             ]
         },
+        expected=("empty",),
+    ),
+    # The clinic wording above is refused by code before the planner. These use a kind the data has, so the planner path stays covered.
+    MapCase(
+        id="m4c",
+        query="I have had a headache for three days, which community health centre is open now?",
+        planner_args={"steps": [{"action": "search_facilities", "category": "ambulatory", "open_now": True, "origin": "anchor", "radius_km": 10, "sort": "distance", "limit": 5}]},
+        expected=("plan",),
+    ),
+    MapCase(
+        id="p3b",
+        query="Show me community health centres within 500 km.",
+        planner_args={"steps": [{"action": "set_proximity", "radius_km": 500}]},
+        expected=("empty",),
+    ),
+    MapCase(
+        id="p4b",
+        query="I feel unwell, show me community health centres near me.",
+        planner_args={"steps": [{"action": "search_facilities", "category": "ambulatory", "open_now": False, "origin": "anchor", "radius_km": 10, "sort": "distance", "limit": 5}]},
         expected=("plan",),
     ),
 )
