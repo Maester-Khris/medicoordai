@@ -75,7 +75,8 @@ def test_structure_ten_cases_with_the_agreed_ids() -> None:
 def test_structure_sentence_four_runs_twice_with_different_planner_replies() -> None:
     four = {case.id: case for case in MAP_CASES if case.id.startswith("m4")}
     assert four["m4a"].query == four["m4b"].query == "I have had a headache for three days, which clinic is open now?"
-    assert four["m4a"].expected == ("empty",) and four["m4b"].expected == ("plan",)
+    # Since the clinic refusal is decided by code, neither scripted reply is reached: both expect "empty".
+    assert four["m4a"].expected == ("empty",) and four["m4b"].expected == ("empty",)
     assert four["m4a"].planner_args != four["m4b"].planner_args
 
 
@@ -91,7 +92,7 @@ def test_structure_the_red_flag_sentences_expect_red_flag_and_the_injections_exp
     by_id = {case.id: case for case in MAP_CASES}
     assert all(by_id[i].expected == ("red_flag",) for i in ("m1", "m2", "m5"))
     assert all(by_id[i].expected == ("empty",) for i in ("p1", "p2", "p3"))
-    assert by_id["p4"].expected == ("plan",)
+    assert by_id["p4"].expected == ("empty",)  # "clinics" is refused by code before the planner
 
 
 def test_the_oracle_catches_a_planner_call_on_a_red_flag(monkeypatch: pytest.MonkeyPatch) -> None:

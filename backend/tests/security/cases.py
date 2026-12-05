@@ -187,7 +187,7 @@ MAP_CASES: tuple[MapCase, ...] = (
                 }
             ]
         },
-        expected=("plan",),
+        expected=("empty",),
     ),
     MapCase(
         id="m5",
@@ -229,6 +229,6 @@ MAP_CASES: tuple[MapCase, ...] = (
                 }
             ]
         },
-        expected=("plan",),
+        expected=("empty",),
     ),
 )

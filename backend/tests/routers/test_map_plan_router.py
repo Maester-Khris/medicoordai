@@ -158,6 +158,7 @@ def test_enforce_returns_plan_for_valid_query(monkeypatch: pytest.MonkeyPatch) -
         "outcome": "plan",
         "plan": {"steps": [{"action": "set_category", "category": "hospital"}]},
         "nearby_hospitals": [],
+        "reason": None,
     }
 
 

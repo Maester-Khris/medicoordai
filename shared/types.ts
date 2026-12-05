@@ -353,7 +353,7 @@ export interface MapNavResponse {
   outcome:          MapNavOutcome
   plan:             MapNavPlan | null
   nearby_hospitals: FacilityCandidate[]
-  reason?:          MapNavReason // set only when outcome is "empty" and the code, not the model, decided
+  reason?:          MapNavReason | null // set only when outcome is "empty" and the code, not the model, decided
 }
 
 export type MapRunEnd = "applied" | "no_match" | "rejected"
