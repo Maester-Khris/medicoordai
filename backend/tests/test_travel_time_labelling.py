@@ -185,3 +185,12 @@ async def test_trace_for_travel_times_has_no_distances_or_minutes() -> None:
     dumped = json.dumps(dataclasses.asdict(t))
     for banned in ("43.7", "79.4", "distance", "minutes"):
         assert banned not in dumped
+
+
+@pytest.mark.asyncio
+async def test_a_provider_that_returns_too_few_outcomes_gives_provider_error_for_the_rest() -> None:
+    prov = FakeProvider([RouteFetchOutcome(ROUTE, None, None, 1)])
+    out = await _rt(prov).get_travel_times(_inp(["a", "b"]))
+    first, second = out.results
+    assert first.status == "confirmed"
+    assert (second.status, second.reason) == ("estimated", "provider_error")

@@ -11,6 +11,8 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+from starlette.concurrency import run_in_threadpool
+
 import config
 from llm.retry import RetryBudget
 from models import (
@@ -22,8 +24,8 @@ from models import (
     SearchFacilitiesOutput,
     TravelTimeReason,
     TravelTimeResult,
-    TravelTimeSource,
     TravelTimesInput,
+    TravelTimeSource,
     TravelTimesOutput,
 )
 from services import routing, travel_time
@@ -370,7 +372,8 @@ class ToolRuntime:
         attempts = 0
         retries = 0
         try:
-            rows = ensure_loaded()
+            # A cold cache reads the database: keep that blocking read off the event loop.
+            rows = await run_in_threadpool(ensure_loaded)
             if rows is None:
                 raise FacilitiesUnavailable("facility cache is not loaded")
 
@@ -423,7 +426,12 @@ class ToolRuntime:
                                 attempts=0,
                             )
                     else:
-                        for (fid, row), outcome in zip(routable, outcomes):
+                        # An injected provider must return one outcome per facility; a short answer
+                        # becomes provider_error for the rest instead of a KeyError.
+                        missing = len(routable) - len(outcomes)
+                        if missing > 0:
+                            outcomes = [*outcomes, *[RouteFetchOutcome(None, None, "BadProvider", 0)] * missing]
+                        for (fid, row), outcome in zip(routable, outcomes, strict=False):
                             results_by_id[fid] = self._result_from_outcome(
                                 facility_id=fid,
                                 origin=origin_dict,

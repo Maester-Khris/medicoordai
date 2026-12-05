@@ -375,6 +375,25 @@ Same search with `lat`, `lng`, `radius_m`, `category` and `max_wait_minutes` as 
 which puts the point in the URL. Kept so older clients keep working; the web app uses the POST.
 Remove it once no client calls it.
 
+## Shared tools (Sprint 26, in-process only, flag `SHARED_TOOLS_ENABLED`, off by default)
+
+Not exposed over HTTP yet (the HTTP routes and MCP come later). Contracts live in `backend/models.py`
+and `shared/types.ts`; the runtime is `backend/services/shared_tools.py`.
+
+- `search_facilities(origin, category, radius_km 1-50, max_wait_minutes, limit 1-50)`: nearest first
+  from the in-memory list; each hit is `verified` (phone or opening hours present) or `unverified`.
+- `get_facility_details(facility_ids, 1-10)`: input order kept, unknown ids in `not_found_ids`;
+  no distance (no origin), `open_now` is always null for now.
+- `get_travel_times(origin, facility_ids 1-5, mode, allow_estimate_fallback)`: each result has
+  `status` `confirmed` (a live or recorded route for exactly this origin), `estimated` (straight-line
+  estimate, never below 1 minute) or `unknown` (`minutes` is null, never 0), plus `source`, `reason`
+  and `attempts`. `bus` is estimated with reason `mode_unverified` until
+  `GEOAPIFY_TRANSIT_CONFIRMED_ENABLED` is on. The H3 cache is never read by the tools.
+- Display rule: show an estimate as "about N min (estimate)", never as a routed time; show nothing
+  numeric for `unknown`. Priority comes from the server held triage state, never from a tool argument.
+- Each run has its own call cap, route cap, deadline and retry budget. Routes retry once on 429, 5xx
+  and transport errors. Traces and logs hold no coordinates, distances or minutes.
+
 ## Operations: metrics and settings
 
 ### GET `/metrics`
