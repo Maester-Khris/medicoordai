@@ -38,50 +38,23 @@ TRIAGE_RESPONSE = ToolDefinition(
 
 REPORT_FACTS = ToolDefinition(
     name="report_facts",
-    description=(
-        "Call this on every turn, alongside any follow-up question, with the cumulative facts the patient "
-        "has given so far. It is internal bookkeeping and is never shown to the patient."
-    ),
+    description="Internal bookkeeping, never shown to the patient. Call every turn with the facts given so far.",
     parameters={
-        "complaint_code": {
-            "type": "string",
-            "description": (
-                'The code of the best-matching complaint from the codes given, or "" if none.'
-            ),
-        },
+        "complaint_code": {"type": "string", "description": 'Best-matching complaint code from the codes given, or "".'},
         "facts": {
             "type": "array",
-            "description": "Cumulative checklist items answered or declined by the patient so far.",
+            "description": "Checklist items the patient has answered or declined.",
             "items": {
                 "type": "object",
                 "properties": {
-                    "item_id": {
-                        "type": "string",
-                        "description": "An id from the checklist (e.g. u:chest_pain).",
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["answered", "declined"],
-                        "description": "Whether the patient answered or declined the item.",
-                    },
-                    "quote": {
-                        "type": "string",
-                        "description": (
-                            "A short VERBATIM excerpt of the patient's own words that answers it "
-                            "(never the assistant's words)."
-                        ),
-                    },
+                    "item_id": {"type": "string", "description": "A checklist id, e.g. u:screen."},
+                    "status": {"type": "string", "enum": ["answered", "declined"]},
+                    "quote": {"type": "string", "description": "Verbatim excerpt of the patient's own words."},
                 },
                 "required": ["item_id", "status", "quote"],
             },
         },
-        "asking": {
-            "type": "string",
-            "description": (
-                'The item_id of the single item the assistant is about to ask about, '
-                'or "" when not asking.'
-            ),
-        },
+        "asking": {"type": "string", "description": 'Id of the item your question is about, or "".'},
     },
     required=["complaint_code", "facts", "asking"],
 )

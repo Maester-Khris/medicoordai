@@ -1,10 +1,11 @@
+import json
 from pathlib import Path
 
 import pytest
 
 from llm.prompts import build_system_prompt
 from llm.tools import ALL_TOOLS, REPORT_FACTS
-from services.triage_state import UNIVERSAL_QUESTIONS
+from services.triage_state import SCREEN_ID, SCREEN_QUESTION, UNIVERSAL_QUESTIONS
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 
@@ -21,12 +22,29 @@ def test_prompt_unchanged_when_sufficiency_off(style, slots, golden):
 
 
 @pytest.mark.parametrize("style", ["legacy", "natural"])
-def test_prompt_lists_universal_items_when_on(style):
+def test_prompt_names_the_screen_and_every_sign_id_when_on(style):
     text = build_system_prompt(4, style, False, sufficiency=True)
     assert text.startswith(build_system_prompt(4, style, False))
-    assert "report_facts" in text
-    for category, question in UNIVERSAL_QUESTIONS.items():
-        assert f"u:{category}" in text and question in text
+    assert "report_facts" in text and f"{SCREEN_ID}: {SCREEN_QUESTION}" in text
+    for category in UNIVERSAL_QUESTIONS:
+        assert f"u:{category}" in text
+
+
+@pytest.mark.parametrize("style", ["legacy", "natural"])
+def test_prompt_does_not_repeat_the_eight_universal_questions(style):
+    text = build_system_prompt(4, style, False, sufficiency=True)
+    assert not any(question in text for question in UNIVERSAL_QUESTIONS.values())
+
+
+def test_the_checklist_block_and_tool_stay_within_the_token_budget():
+    extra = len(build_system_prompt(5, "legacy", False, sufficiency=True)) - len(build_system_prompt(5, "legacy", False))
+    schema = len(json.dumps({"d": REPORT_FACTS.description, "p": REPORT_FACTS.parameters}))
+    assert extra <= 1100 and schema <= 800  # about 275 + 200 tokens; the pilot's 1570 and 1091 cost +1000 tokens a conversation
+
+
+def test_prompt_asks_for_the_classification_in_the_same_reply_once_covered():
+    text = build_system_prompt(5, "legacy", False, sufficiency=True)
+    assert "same reply" in text and "triage_response" in text.split("## Safety Checklist")[1]
 
 
 def test_report_facts_schema_requires_three_fields():

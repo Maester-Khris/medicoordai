@@ -103,24 +103,20 @@ for any other kind of question.
 # model must quote the patient verbatim rather than paraphrase.
 _SUFFICIENCY_TEMPLATE = (
     "\n## Safety Checklist\n"
-    "Call report_facts on every turn with cumulative facts and one verbatim patient quote "
-    "per fact (quote the patient's exact words, do not paraphrase). "
-    'Set complaint_code from the complaint codes you have been given (or "" if none). '
-    "Ask a follow-up only about an item that is not yet covered, naming it in asking "
-    '(or "" when not asking). '
-    "An item the patient has not clearly answered is not covered.\n"
-    "The safety screen is one question, asked once in fixed words by the system: u:screen. "
-    "Report u:screen as answered, quoting the patient's own denial, only when the patient clearly says none of it applies. "
-    "Report it as declined when they say they are not sure or will not say. "
-    "If the patient names one sign, report that sign's own id and leave u:screen out unless they also deny the rest. "
-    "Ask about the screen first; after it, ask about the complaint items.\n"
-    "{universal_items}\n"
+    "Every turn, call report_facts with the facts the patient has given so far, each with one verbatim "
+    "patient quote (exact words, no paraphrase). "
+    'Set complaint_code from the codes you have been given (or "" if none). '
+    'Name the item you ask about in asking (or "" when not asking). Ask only about items not yet covered.\n'
+    "The safety screen is one question the system asks once in fixed words: {screen_id}: {screen_question} "
+    "Report {screen_id} as answered with the patient's own denial only when they clearly say none of it applies; "
+    "as declined when they are not sure or will not say. If they name a sign, report that sign's id "
+    "({sign_ids}) instead.\n"
+    "When every item is covered, call triage_response in the same reply as report_facts.\n"
 )
 _SUFFICIENCY_BLOCK = _SUFFICIENCY_TEMPLATE.format(
-    universal_items="\n".join(
-        [f"- {SCREEN_ID}: {SCREEN_QUESTION}"]
-        + [f"- u:{category}: {question}" for category, question in UNIVERSAL_QUESTIONS.items()]
-    )
+    screen_id=SCREEN_ID,
+    screen_question=SCREEN_QUESTION,
+    sign_ids=", ".join(f"u:{category}" for category in UNIVERSAL_QUESTIONS),
 )
 
 
