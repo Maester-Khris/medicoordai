@@ -136,7 +136,7 @@ describe('MapPanel controlled by mapView', () => {
 
   it('edits go through onMapViewChange and keep every other field', () => {
     mountControlled(view({ radius_km: 5, highlightedIds: ['f0'] }))
-    click(chip('Walk-in'))
+    click(chip('Community care'))
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(onChange).toHaveBeenCalledWith(view({ radius_km: 5, highlightedIds: ['f0'], categoryFilter: 'ambulatory' }))
     expect(layer().displayedFacilities.map(f => f.category)).toEqual(['ambulatory'])

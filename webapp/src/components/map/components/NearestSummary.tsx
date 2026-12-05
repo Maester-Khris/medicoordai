@@ -37,7 +37,7 @@ const PANEL_STYLE = {
 // Singular and plural per type chip; "All" falls back to places.
 const NOUNS: Record<string, [string, string]> = {
   Hospital: ['hospital', 'hospitals'],
-  'Walk-in': ['walk-in clinic', 'walk-in clinics'],
+  'Community care': ['community care place', 'community care places'],
   Residential: ['residential care place', 'residential care places'],
 }
 

@@ -90,6 +90,7 @@ export function MobileLayout({
   const [pendingQuestion, setPendingQuestion] = useState<{ question: AnswerQuestion; messageId: string; label: string } | null>(null)
   const [chosenId, setChosenId] = useState<string | null>(null)
   const [answerKey, setAnswerKey] = useState(0)
+  const [draftResetKey, setDraftResetKey] = useState(0)
   // Counts "New conversation": a reply sent before the latest one must not reach the screen.
   const conversationRef = useRef(0)
 
@@ -129,6 +130,7 @@ export function MobileLayout({
   const handleNewConversation = useCallback(() => {
     conversationRef.current += 1
     store.startDraft()
+    setDraftResetKey(k => k + 1)
     triageReset()
     setHighlightRequest(null)
     setActiveSessionId(null)
@@ -309,6 +311,7 @@ export function MobileLayout({
               mode={mapNav.mode}
               nav={mapNav.nav}
               facilities={facilities}
+              draftResetKey={draftResetKey}
               // The text goes in the chat box and the sheet opens; the visitor sends it.
               onOpenChat={text => { setOmniValue(text); setSheetState('half') }}
             />

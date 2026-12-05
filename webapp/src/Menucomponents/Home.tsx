@@ -210,7 +210,7 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
               data-testid="map-nav"
               style={{ position: 'absolute', left: 484, right: 64, bottom: 12, zIndex: 1000, maxHeight: 'calc(100% - 120px)', overflowY: 'auto' }}
             >
-              <MapNavBar mode={mapNav.mode} nav={mapNav.nav} facilities={facilities} onOpenChat={handleOpenChatWith} />
+              <MapNavBar mode={mapNav.mode} nav={mapNav.nav} facilities={facilities} onOpenChat={handleOpenChatWith} draftResetKey={sessionKey} />
             </div>
           )}
           <div

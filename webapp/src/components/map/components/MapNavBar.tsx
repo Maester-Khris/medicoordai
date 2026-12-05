@@ -10,10 +10,11 @@ interface MapNavBarProps {
   nav: UseMapNavResult
   facilities: readonly Facility[]
   onOpenChat: (prefill: string) => void
+  draftResetKey?: number
 }
 
 export function MapNavBar(props: MapNavBarProps) {
-  const { mode, nav, facilities, onOpenChat } = props
+  const { mode, nav, facilities, onOpenChat, draftResetKey = 0 } = props
 
   const [text, setText] = useState('')
   const [lastQuery, setLastQuery] = useState('')
@@ -22,6 +23,11 @@ export function MapNavBar(props: MapNavBarProps) {
   const [placeText, setPlaceText] = useState('')
   const [placeError, setPlaceError] = useState<string | null>(null)
   const [finding, setFinding] = useState(false)
+  const [seenResetKey, setSeenResetKey] = useState(draftResetKey)
+  if (seenResetKey !== draftResetKey) {
+    setSeenResetKey(draftResetKey)
+    setText('')
+  }
 
   if (mode === 'off') {
     return null

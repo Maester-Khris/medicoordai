@@ -68,7 +68,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Where does MediCoord AI work?",
-    a: "MediCoord AI currently covers Toronto, Ontario, routing patients across the city's hospitals, urgent care clinics, and walk-in facilities using real Canadian public health data."
+    a: "MediCoord AI currently covers Toronto, Ontario, routing patients across the city's hospitals, community care services and residential care using real Canadian public health data."
   },
   {
     q: "Is my symptom description stored?",

@@ -100,7 +100,7 @@ describe('lookup arrival on a small screen', () => {
     mount('?lat=43.6500&lng=-79.3800')
     onNearestPlaces.mockClear()
     H.loading = true
-    act(() => Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Walk-in')!.click())
+    act(() => Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Community care')!.click())
     expect(onNearestPlaces).not.toHaveBeenCalled()
   })
 })

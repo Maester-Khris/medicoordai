@@ -61,7 +61,8 @@ function chipLabel(step: MapNavStep): string {
 
 const UNAVAILABLE_NOTICE = "Couldn't update the map from that."
 const DOWNTOWN_LABEL = "downtown Toronto"
-const EMPTY_NOTICE = "The map doesn't have that kind of place yet. Try hospitals, walk-in clinics or residential care."
+const EMPTY_NOTICE = "The map doesn't have that kind of place yet. Try hospitals, community care or residential care."
+const NO_WALK_IN_NOTICE = "The map has no walk-in or clinic information. Nearest real options: community health centres, family health teams, and the nurse practitioner led clinic."
 const REJECTED_NOTICE = "Could not update the map from that request."
 
 interface UndoBundle { snapshot: MapViewState; plan: MapNavPlan; applied: MapViewState; chips: string[] }
@@ -159,7 +160,13 @@ export function useMapNav(args: UseMapNavArgs): UseMapNavResult {
         if (response.outcome === "unavailable" || response.outcome === "empty" || (response.outcome === "plan" && response.plan === null)) {
           const outcomeStatus = response.outcome === "empty" ? "empty" : "unavailable"
           setStatus(outcomeStatus)
-          setAnswer(response.outcome === "empty" ? EMPTY_NOTICE : UNAVAILABLE_NOTICE)
+          if (response.outcome === "empty" && response.reason === "kind_not_in_data") {
+            setAnswer(NO_WALK_IN_NOTICE)
+          } else if (response.outcome === "empty") {
+            setAnswer(EMPTY_NOTICE)
+          } else {
+            setAnswer(UNAVAILABLE_NOTICE)
+          }
           return
         }
 
@@ -300,7 +307,6 @@ export function useMapNav(args: UseMapNavArgs): UseMapNavResult {
       }
     }
   }, [])
-
 
   return {
     submit,

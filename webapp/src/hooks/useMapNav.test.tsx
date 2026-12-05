@@ -295,12 +295,35 @@ describe('useMapNav', () => {
     expect(JSON.parse(String(init.body))).toEqual({ query: 'hospitals near there', anchor: { lat: 43.7, lng: -79.4 }, has_user_coords: true })
   })
 
-  it('empty_answer_names_the_place_types_the_map_has', async () => {
-    apiFetchMock.mockResolvedValue(new Response(JSON.stringify({ outcome: 'empty', plan: null, nearby_hospitals: [] } satisfies MapNavResponse), { status: 200 }))
+  const GENERIC_EMPTY = "The map doesn't have that kind of place yet. Try hospitals, community care or residential care."
+  const NO_WALK_IN = "The map has no walk-in or clinic information. Nearest real options: community health centres, family health teams, and the nurse practitioner led clinic."
+
+  it.each([
+    ['unsupported_place', GENERIC_EMPTY],
+    [undefined, GENERIC_EMPTY],
+    ['kind_not_in_data', NO_WALK_IN],
+  ] as const)('empty_answer_for_reason_%s_is_honest_about_what_the_map_has', async (reason, expected) => {
+    const body: MapNavResponse = { outcome: 'empty', plan: null, nearby_hospitals: [], ...(reason ? { reason } : {}) }
+    apiFetchMock.mockResolvedValue(new Response(JSON.stringify(body), { status: 200 }))
     mount()
     await submitAndSettle('nearest pharmacy')
     expect(nav.status).toBe('empty')
-    expect(nav.answer).toBe("The map doesn't have that kind of place yet. Try hospitals, walk-in clinics or residential care.")
+    expect(nav.answer).toBe(expected)
+  })
+
+  it('a null reason (the server always sends the key) reads as no reason', async () => {
+    apiFetchMock.mockResolvedValue(new Response(JSON.stringify({ outcome: 'empty', plan: null, nearby_hospitals: [], reason: null }), { status: 200 }))
+    mount()
+    await submitAndSettle('show me something nice')
+    expect(nav.answer).toBe(GENERIC_EMPTY)
+  })
+
+  it('unavailable_keeps_its_own_notice_so_a_provider_failure_is_not_shown_as_a_data_gap', async () => {
+    apiFetchMock.mockResolvedValue(new Response(JSON.stringify({ outcome: 'unavailable', plan: null, nearby_hospitals: [] } satisfies MapNavResponse), { status: 200 }))
+    mount()
+    await submitAndSettle('nearest hospital')
+    expect(nav.status).toBe('unavailable')
+    expect(nav.answer).toBe("Couldn't update the map from that.")
   })
 
   describe('downtown_fallback', () => {

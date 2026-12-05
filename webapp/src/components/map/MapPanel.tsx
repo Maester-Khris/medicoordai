@@ -60,7 +60,7 @@ interface MapPanelProps {
 const CHIP_LABEL: Record<CategoryFilter, string> = {
   all: 'All',
   hospital: 'Hospital',
-  ambulatory: 'Walk-in',
+  ambulatory: 'Community care',
   residential: 'Residential',
 }
 
