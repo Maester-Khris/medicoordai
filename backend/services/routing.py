@@ -8,14 +8,21 @@ The API key travels in the query string, so an httpx error message contains it. 
 an exception's text, only its type, and httpx's own request log is raised to WARNING.
 """
 import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 import logging
 import os
+import random
+from typing import TYPE_CHECKING
 
 import httpx
 
 from metrics import ROUTING_CALL_DURATION, timed
-from services import travel_time
+from services import geoapify_limiter, travel_time
 from services.proximity import haversine_km
+
+if TYPE_CHECKING:
+    from llm.retry import RetryBudget
 
 logger = logging.getLogger(__name__)
 # httpx logs every request URL at INFO, and the Geoapify key is in the query string.
@@ -149,4 +156,152 @@ def estimated_route(origin: dict[str, float], facility: dict, mode: str) -> dict
         "geometry": None,
         "estimated": True,
     }
+
+
+@dataclass(frozen=True)
+class RouteFetchOutcome:
+    """Typed outcome of a bounded-retry route fetch so callers distinguish failure kinds."""
+
+    route: dict | None
+    status: int | None
+    error_type: str | None
+    attempts: int
+
+
+def _is_retryable_failure(error_type: str | None, status: int | None) -> bool:
+    """Retry only transient 429/5xx/transport errors; client errors and timeouts repeat waste."""
+    if error_type == "Transport":
+        return True
+    return error_type == "HTTPStatus" and status is not None and (status == 429 or status >= 500)
+
+
+def _retry_delay(retry_after: str | None) -> float:
+    """Cap retry backoff at 1s with jitter to prevent synchronized retry storms."""
+    if retry_after is not None:
+        try:
+            seconds = float(retry_after)
+        except ValueError:
+            seconds = None
+        if seconds is not None and 0.0 <= seconds <= 1.0:
+            return min(1.0, seconds)
+    return min(1.0, random.uniform(0, 0.5))
+
+
+async def _attempt_route(
+    client: httpx.AsyncClient,
+    key: str,
+    origin: dict[str, float],
+    facility: dict,
+    mode: str,
+) -> tuple[dict | None, int | None, str | None, str | None]:
+    """Execute one Geoapify Routing call and classify failures without logging secrets."""
+    params = {
+        "waypoints": f"{origin['lat']},{origin['lng']}|{facility['lat']},{facility['lng']}",
+        "mode": GEOAPIFY_MODES[mode],  # same mode mapping as _fetch_route
+        "apiKey": key,
+    }
+    with timed(ROUTING_CALL_DURATION, mode=mode) as timing:  # keep latency metric consistent with _fetch_route
+        try:
+            response = await client.get(routing_url(), params=params)  # same routing_url() helper as _fetch_route
+            response.raise_for_status()
+            parsed = parse_route(response.json())
+        except httpx.TimeoutException:
+            timing.outcome = "timeout"
+            _log_failure(mode, facility, "Timeout")
+            return None, None, "Timeout", None
+        except httpx.HTTPStatusError as exc:
+            timing.outcome = "error"
+            status = exc.response.status_code
+            _log_failure(mode, facility, "HTTPStatus", status)
+            return None, status, "HTTPStatus", exc.response.headers.get("Retry-After")
+        except (httpx.ConnectError, httpx.RemoteProtocolError, httpx.TransportError):
+            timing.outcome = "error"
+            _log_failure(mode, facility, "Transport")
+            return None, None, "Transport", None
+        except (ValueError, TypeError, KeyError, IndexError):
+            timing.outcome = "no_route"
+            _log_failure(mode, facility, "NoRoute")
+            return None, None, "NoRoute", None
+        if parsed is None:
+            timing.outcome = "no_route"
+            _log_failure(mode, facility, "NoRoute")
+            return None, None, "NoRoute", None
+        return parsed, None, None, None
+
+
+async def _fetch_route_with_meta(
+    client: httpx.AsyncClient,
+    key: str,
+    origin: dict[str, float],
+    facility: dict,
+    mode: str,
+    *,
+    priority: bool,
+    retry_budget: "RetryBudget",
+    sleep: Callable[[float], Awaitable[None]],
+) -> RouteFetchOutcome:
+    """Fetch one candidate route with token-gated, budget-capped single retry against retry storms."""
+    # Gate every attempt on the token bucket so retries cannot exceed the Geoapify plan rate.
+    if not geoapify_limiter.take(1, priority):
+        _log_failure(mode, facility, "RateLimited")
+        return RouteFetchOutcome(None, None, "RateLimited", 0)
+
+    retry_budget.record_call()
+    route, status, error_type, retry_after = await _attempt_route(client, key, origin, facility, mode)
+    if error_type is None:
+        return RouteFetchOutcome(route, None, None, 1)
+
+    if not _is_retryable_failure(error_type, status):
+        return RouteFetchOutcome(None, status, error_type, 1)
+
+    # Require both process-wide retry budget and a fresh limiter token before retrying once.
+    if not (retry_budget.allow_retry() and geoapify_limiter.take(1, priority)):
+        return RouteFetchOutcome(None, status, error_type, 1)
+
+    await sleep(_retry_delay(retry_after))
+    route, status, error_type, _ = await _attempt_route(client, key, origin, facility, mode)
+    return RouteFetchOutcome(route, status, error_type, 2)
+
+
+async def routes_with_meta(
+    origin: dict[str, float],
+    facilities: list[dict],
+    mode: str,
+    *,
+    priority: bool,
+    retry_budget: "RetryBudget",
+    transport: httpx.AsyncBaseTransport | None = None,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> list[RouteFetchOutcome]:
+    """Fetch candidate routes concurrently while bounding retries and exposing failure reasons."""
+    key = os.environ.get("GEOAPIFY_API_KEY", "").strip()
+    if not key:
+        raise RoutingNotConfigured("GEOAPIFY_API_KEY is not set")
+
+    async with httpx.AsyncClient(timeout=ROUTE_TIMEOUT, transport=transport) as client:  # same ROUTE_TIMEOUT as routes_for
+        results = await asyncio.gather(
+            *(
+                _fetch_route_with_meta(
+                    client,
+                    key,
+                    origin,
+                    facility,
+                    mode,
+                    priority=priority,
+                    retry_budget=retry_budget,
+                    sleep=sleep,
+                )
+                for facility in facilities
+            ),
+            return_exceptions=True,
+        )
+
+    outcomes: list[RouteFetchOutcome] = []
+    for facility, result in zip(facilities, results):
+        if isinstance(result, BaseException):
+            _log_failure(mode, facility, type(result).__name__)
+            outcomes.append(RouteFetchOutcome(None, None, "Transport", 1))
+        else:
+            outcomes.append(result)
+    return outcomes
 
