@@ -402,7 +402,7 @@ export interface SearchFacilitiesInput { origin: ToolLatLng; category: MapCatego
 export interface FacilitySearchHit { facility_id: string; name: string; category: FacilityCategory; address: string; phone: string | null; distance_km: number; wait_minutes: number | null; verification_status: VerificationStatus }
 export interface SearchFacilitiesOutput { facilities: FacilitySearchHit[]; total_matched: number; truncated: boolean }
 export interface FacilityDetailsInput { facility_ids: string[] }
-export interface FacilityDetail extends FacilitySearchHit { lat: number; lng: number; weekday_hours: string[]; open_now: boolean | null; unverified_reason: UnverifiedReason | null }
+export interface FacilityDetail extends Omit<FacilitySearchHit, "distance_km"> { lat: number; lng: number; weekday_hours: string[]; open_now: boolean | null; unverified_reason: UnverifiedReason | null }
 export interface FacilityDetailsOutput { facilities: FacilityDetail[]; not_found_ids: string[] }
 export interface TravelTimesInput { origin: ToolLatLng; facility_ids: string[]; mode: TravelModeKey; allow_estimate_fallback: boolean }
 export interface TravelTimeResult { facility_id: string; minutes: number | null; status: TravelTimeStatus; source: TravelTimeSource; reason: TravelTimeReason; attempts: number }

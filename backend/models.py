@@ -538,7 +538,6 @@ class FacilityDetail(BaseModel):
     category: FacilityCategory
     address: str
     phone: str | None
-    distance_km: float
     wait_minutes: int | None
     verification_status: VerificationStatus
     lat: float

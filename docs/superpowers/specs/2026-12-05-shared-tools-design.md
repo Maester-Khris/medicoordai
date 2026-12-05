@@ -17,7 +17,7 @@ Types go in `shared/types.ts` first, then mirrored Pydantic models in `backend/m
 
 - `SearchFacilitiesInput`: `origin: LatLng`, `category: MapCategoryFilter = "all"`, `radius_km: int 1..50 = 10`, `max_wait_minutes: int | None`, `sort: "distance"`, `limit: int 1..50 = 10`. No `severity`, no `open_now`.
 - `FacilitySearchHit`: `facility_id`, `name`, `category`, `address`, `phone`, `distance_km`, `wait_minutes`, `verification_status`. No travel time (straight-line numbers never look like routed ones).
-- `FacilityDetailsInput`: `facility_ids` 1..10, unique. `FacilityDetail`: hit fields plus `lat`, `lng`, `weekday_hours`, `open_now: null`, `unverified_reason`. Output also `not_found_ids`.
+- `FacilityDetailsInput`: `facility_ids` 1..10, unique. `FacilityDetail`: the hit fields except `distance_km` (details take no origin), plus `lat`, `lng`, `weekday_hours`, `open_now: null`, `unverified_reason`. Output also `not_found_ids`.
 - `TravelTimesInput`: `origin: LatLng`, `facility_ids` 1..5 unique, `mode`. **No severity field** (see section 5). `allow_estimate_fallback: bool = True`.
 - `TravelTimeResult`: `facility_id`, `minutes: int | None`, `status`, `source` (`geoapify_live | recorded | haversine_fallback | unavailable`), `reason` (`ok | rate_limited | provider_error | provider_timeout | no_route | missing_coords | mode_unverified | not_configured | cap_exceeded | deadline_exceeded`), `attempts`.
 - Verification rule (uses only fields already in the cache, so no payload change): `verified` iff the facility has a phone or non-empty `weekday_hours`; otherwise `unverified` with reason `missing_contact_and_hours`. Outside demo mode the cache has no enrichment fields, so the rule still works on what it has. The unverified label must be shown by every consumer.

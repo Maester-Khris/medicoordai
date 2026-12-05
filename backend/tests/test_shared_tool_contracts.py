@@ -49,7 +49,8 @@ def test_exact_field_sets_pin_the_contract() -> None:
     assert set(TravelTimesInput.model_fields) == {"origin", "facility_ids", "mode", "allow_estimate_fallback"}
     hit = {"facility_id", "name", "category", "address", "phone", "distance_km", "wait_minutes", "verification_status"}
     assert set(FacilitySearchHit.model_fields) == hit
-    assert set(FacilityDetail.model_fields) == hit | {"lat", "lng", "weekday_hours", "open_now", "unverified_reason"}
+    # details take no origin, so they carry no distance (a made-up 0 would read as "here")
+    assert set(FacilityDetail.model_fields) == (hit - {"distance_km"}) | {"lat", "lng", "weekday_hours", "open_now", "unverified_reason"}
 
 
 def test_inputs_forbid_extra_fields() -> None:
