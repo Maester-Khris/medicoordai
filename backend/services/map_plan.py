@@ -39,7 +39,7 @@ MAP_PLAN_SYSTEM_PROMPT: str = (
     "Hard rules:\n"
     "1. Never write conversational or answer text, prose, coordinates (lat/lng), or URLs.\n"
     "2. Never rank, sort, or filter by wait time (`sort` in `search_facilities` is strictly `\"distance\"`).\n"
-    "3. For ANY health, medical, symptom, pain, injury, or clinical advice query, emit `{\"steps\": []}`.\n"
+    "3. For ANY health, medical, symptom, pain, injury, or clinical advice query, emit `{\"steps\": []}`. A request to find or show a KIND of place (hospital, residential care, community health centre, family health team) is a place search, not clinical advice: plan it with the closed actions below.\n"
     "4. Emit 1 to 5 steps using ONLY these closed actions and exact field schemas:\n"
     "   - `{\"action\": \"set_category\", \"category\": \"all\" | \"hospital\" | \"ambulatory\" | \"residential\"}`\n"
     "   - `{\"action\": \"set_hours\", \"filter\": \"open_now\" | \"open_24h\" | \"open_weekends\", \"enabled\": true | false}`\n"
