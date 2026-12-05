@@ -365,6 +365,10 @@ answers `422`. The point travels in the body so no URL or access log keeps coord
 `eta_*_min` fields are fixed-speed estimates kept for the response shape and are not travel times
 from a routing engine. Moving the search to PostGIS on the demo database is a later decision.
 
+With `SHARED_TOOLS_ENABLED` on (default off), both the POST and the deprecated GET use that same
+in-memory path in every mode, not only under `DEMO_MODE`. A cold or empty cache is reloaded first,
+and the call answers `503` only when nothing loads. With the flag off the handler is unchanged.
+
 ### GET `/facilities/nearby` (deprecated)
 
 Same search with `lat`, `lng`, `radius_m`, `category` and `max_wait_minutes` as query parameters,

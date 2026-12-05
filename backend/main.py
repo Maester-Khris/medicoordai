@@ -3,7 +3,7 @@ import logging
 import os
 from collections.abc import Mapping
 import demo_db
-from config import demo_mode, stubbed_providers
+from config import demo_mode, shared_tools_enabled, stubbed_providers
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,7 +11,7 @@ from fastapi.responses import Response
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 from starlette.concurrency import run_in_threadpool
 from services import facility_bytes, facility_load, memory_profile, wait_cache
-from services.facilities import get_all_facilities, apply_wait_filter, annotate_wait_details
+from services.facilities import get_all_facilities, apply_wait_filter, annotate_wait_details, ensure_loaded
 from services.wait_cache import current_wait, max_age_seconds
 from services.proximity import find_facilities_within
 from db import supabase_rpc
@@ -236,8 +236,12 @@ async def facilities_nearby(
     category: str | None = None,
     max_wait_minutes: int | None = None,
 ) -> list[NearbyFacilityResult]:
-    if demo_mode():
+    if demo_mode() or shared_tools_enabled():
         # The demo database has no PostGIS: filter the in-memory facility list instead.
+        # With the shared tools flag on, every mode uses this one path, and a cold or empty
+        # cache is reloaded first so it heals instead of answering 503 forever.
+        if shared_tools_enabled() and not await run_in_threadpool(ensure_loaded):
+            raise HTTPException(status_code=503, detail="Facilities unavailable")
         found = find_facilities_within(lat, lng, radius_m, category)
         if found is None:
             raise HTTPException(status_code=503, detail="Facilities unavailable")
