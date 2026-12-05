@@ -39,7 +39,8 @@ def init_logging() -> None:
 
 # lat and lng travel in query strings (/facilities/nearby, the lookup page) and in JSON bodies and
 # tool arguments (origins): a visitor's position must reach neither logs nor error events.
-_COORDINATE = re.compile(r"((?:^|[?&#])(?:lat|lng)=)[^&#\s\"']*", re.IGNORECASE)
+# Anywhere in free text, not only after ? & #; the lookbehind keeps words like latency= or flat= out.
+_COORDINATE = re.compile(r"((?<![A-Za-z0-9])(?:user_)?(?:lat|lng)=)[^&#\s\"']*", re.IGNORECASE)
 _COORDINATE_JSON = re.compile(r'("(?:lat|lng)"\s*:\s*)-?\d+(?:\.\d+)?', re.IGNORECASE)
 _COORDINATE_KEYS = frozenset({"lat", "lng", "origin", "user_lat", "user_lng"})
 _REMOVED = "[removed]"

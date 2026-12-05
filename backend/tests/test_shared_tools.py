@@ -160,3 +160,8 @@ def test_trace_fields_are_pinned_and_hold_no_coordinates() -> None:
     dumped = json.dumps([dataclasses.asdict(t) for t in rt.ctx.traces])
     for banned in ("43.7", "79.4", "distance"):
         assert banned not in dumped
+
+
+def test_details_skip_a_facility_without_coordinates_and_report_it_as_not_found() -> None:
+    out = _runtime().get_facility_details(FacilityDetailsInput(facility_ids=["h1", "nocoord"]))
+    assert _ids(out) == ["h1"] and out.not_found_ids == ["nocoord"]

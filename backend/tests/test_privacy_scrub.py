@@ -69,3 +69,9 @@ def test_init_logging_puts_the_filter_on_every_root_handler() -> None:
     finally:
         root.handlers = saved_handlers
         root.setLevel(saved_level)
+
+
+def test_free_text_coordinates_are_redacted_but_look_alike_words_are_not() -> None:
+    out = _scrub_coordinates("routing for lat=43.7001, lng=-79.4002 and user_lat=43.7 done")
+    assert "43.7001" not in out and "79.4002" not in out and "user_lat=[removed]" in out
+    assert _scrub_coordinates("latency=3 flat=4 plat=5") == "latency=3 flat=4 plat=5"

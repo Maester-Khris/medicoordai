@@ -325,7 +325,9 @@ class ToolRuntime:
             for fid in inp.facility_ids:
                 facility_ids.append(fid)
                 row = by_id.get(fid)
-                if row is None:
+                # A row without coordinates cannot fill the contract (lat and lng are numbers):
+                # report it as not found instead of inventing a position.
+                if row is None or row.get("lat") is None or row.get("lng") is None:
                     not_found_ids.append(fid)
                     continue
 
