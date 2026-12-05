@@ -391,19 +391,20 @@ export interface ChatSessionState {
 }
 
 // Shared tools (path B)
+export interface ToolLatLng { lat: number; lng: number }
 export type VerificationStatus = "verified" | "unverified"
 export type UnverifiedReason   = "missing_contact_and_hours"
 export type TravelTimeStatus   = "confirmed" | "estimated" | "unknown"
 export type TravelTimeSource   = "geoapify_live" | "recorded" | "haversine_fallback" | "unavailable"
 export type TravelTimeReason   = "ok" | "rate_limited" | "provider_error" | "provider_timeout" | "no_route"
   | "missing_coords" | "mode_unverified" | "not_configured" | "cap_exceeded" | "deadline_exceeded"
-export interface SearchFacilitiesInput { origin: LatLng; category: MapCategoryFilter; radius_km: number; max_wait_minutes: number | null; sort: "distance"; limit: number }
+export interface SearchFacilitiesInput { origin: ToolLatLng; category: MapCategoryFilter; radius_km: number; max_wait_minutes: number | null; sort: "distance"; limit: number }
 export interface FacilitySearchHit { facility_id: string; name: string; category: FacilityCategory; address: string; phone: string | null; distance_km: number; wait_minutes: number | null; verification_status: VerificationStatus }
 export interface SearchFacilitiesOutput { facilities: FacilitySearchHit[]; total_matched: number; truncated: boolean }
 export interface FacilityDetailsInput { facility_ids: string[] }
 export interface FacilityDetail extends FacilitySearchHit { lat: number; lng: number; weekday_hours: string[]; open_now: boolean | null; unverified_reason: UnverifiedReason | null }
 export interface FacilityDetailsOutput { facilities: FacilityDetail[]; not_found_ids: string[] }
-export interface TravelTimesInput { origin: LatLng; facility_ids: string[]; mode: TravelModeKey; allow_estimate_fallback: boolean }
+export interface TravelTimesInput { origin: ToolLatLng; facility_ids: string[]; mode: TravelModeKey; allow_estimate_fallback: boolean }
 export interface TravelTimeResult { facility_id: string; minutes: number | null; status: TravelTimeStatus; source: TravelTimeSource; reason: TravelTimeReason; attempts: number }
 export interface TravelTimesOutput { mode: TravelModeKey; results: TravelTimeResult[]; degraded: boolean }
 // estimated must always be shown as "about N min (estimate)", never as a routed time; minutes is null exactly when status is unknown

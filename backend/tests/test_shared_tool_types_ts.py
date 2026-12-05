@@ -37,7 +37,7 @@ def test_typescript_literals_match_the_pinned_set(name: str) -> None:
 def test_typescript_declares_the_tool_shapes() -> None:
     text = TYPES_TS.read_text()
     for name in (
-        "SearchFacilitiesInput", "FacilitySearchHit", "SearchFacilitiesOutput", "FacilityDetailsInput",
+        "ToolLatLng", "SearchFacilitiesInput", "FacilitySearchHit", "SearchFacilitiesOutput", "FacilityDetailsInput",
         "FacilityDetail", "FacilityDetailsOutput", "TravelTimesInput", "TravelTimeResult", "TravelTimesOutput",
     ):
         assert re.search(rf"export (?:interface|type) {name}\b", text), f"{name} missing from shared/types.ts"
