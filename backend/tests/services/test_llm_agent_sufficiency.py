@@ -149,7 +149,7 @@ def _all_reported(text: str) -> dict:
     """A report that answers all 8 universal items with one quote found in `text`."""
     quote = text.split(",")[0]
     facts = [{"item_id": f"u:{c}", "status": "answered", "quote": quote} for c in UNIVERSAL_QUESTIONS]
-    facts += [{"item_id": i, "status": "answered", "quote": quote} for i in BASIC_IDS]
+    facts += [{"item_id": i, "status": "answered", "quote": quote} for i in (*BASIC_IDS, "m:probe")]
     return _report(facts)
 
 

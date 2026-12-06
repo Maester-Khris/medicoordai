@@ -53,12 +53,14 @@ from services.triage_eval import (
     reply_problem,
 )
 from services.triage_state import (
+    PROBE_ID,
     SAFE_FAILURE_LINE,
     is_grouped_question,
     Decision,
     KnownFacts,
     RequiredItem,
     apply_cap_floor,
+    auto_decline_probe,
     auto_decline_screen,
     decide,
     missing_items,
@@ -285,6 +287,7 @@ class _TurnContext:
     user_texts: list[str] = field(default_factory=list)  # every message the patient has sent, current last
     report_args: dict | None = None
     screen_asked: bool = False  # the last assistant message was the grouped screen, so a reply to it just arrived
+    probe_asked: bool = False  # the screen went out, then the probe: the reply just arrived is its answer
     trace: list[str] = field(default_factory=list)  # what happened this turn, in order (ids and words only)
 
 
@@ -310,6 +313,7 @@ def _sufficiency_view(
     max_followups: int,
     token_capped: bool = False,
     screen_asked: bool = False,
+    probe_asked: bool = False,
 ) -> tuple[KnownFacts, tuple[RequiredItem, ...], Decision]:
     """Pure sufficiency view for one turn: verified facts, required checklist, and stop-rule decision.
 
@@ -326,6 +330,8 @@ def _sufficiency_view(
     )
     if screen_asked:
         known = auto_decline_screen(known, required)
+    if probe_asked:
+        known = auto_decline_probe(known, required)
     missing = missing_items(required, known)
     decision = decide(missing, user_turns, max_followups, token_capped)
     return known, required, decision
@@ -339,6 +345,18 @@ def _reported_summary(report_args: dict | None) -> list[dict]:
         for f in (facts if isinstance(facts, list) else [])
         if isinstance(f, dict) and isinstance(f.get("item_id"), str) and isinstance(f.get("status"), str)
     ]
+
+
+def _probe_text_ok(text: str | None) -> bool:
+    """The model's wording of the probe is used only when it is one short plain question: exactly one question
+    mark, at the end, and nothing that looks like a tool call, markup or leaked narration."""
+    value = (text or "").strip()
+    return (
+        10 <= len(value) <= 240
+        and value.count("?") == 1
+        and value.endswith("?")
+        and reply_problem(value, None) is None
+    )
 
 
 def _sufficiency_debug(
@@ -472,6 +490,11 @@ class LLMAgent:
         ctx.user_texts = [m["content"] for m in history if m.get("role") == "user"] + [user_message]
         last_assistant = next((m for m in reversed(history) if m.get("role") == "assistant"), None)
         ctx.screen_asked = bool(last_assistant) and is_grouped_question(str(last_assistant.get("content", "")).strip())
+        # The probe is the only other question the enforced path asks, after the code-sent screen.
+        assistant_turns = [str(m.get("content", "")).strip() for m in history if m.get("role") == "assistant"]
+        ctx.probe_asked = (
+            len(assistant_turns) >= 2 and is_grouped_question(assistant_turns[0]) and not is_grouped_question(assistant_turns[-1])
+        )
         floor_mode = red_flag_floor_mode()
         flags = find_red_flags(ctx.user_texts) if floor_mode != "off" else []
         # The first reply under enforce is always the fixed screen, so the model is not called for it. A text
@@ -529,6 +552,7 @@ class LLMAgent:
                 max_followups=self._max_followups,
                 token_capped=ctx.capped,
                 screen_asked=ctx.screen_asked,
+                probe_asked=ctx.probe_asked,
             )
             raw_asking = ctx.report_args.get("asking") if isinstance(ctx.report_args, dict) else None
             logger.warning(
@@ -559,6 +583,8 @@ class LLMAgent:
             logger.warning("sufficiency_reask_blocked", extra={"asking": asking})
         # The grouped screen always goes out in its fixed neutral words, never the model's version of it.
         keep = bool(text) and item is not None and item.source == "complaint" and asking == item.item_id
+        if keep and item is not None and item.item_id == PROBE_ID and not _probe_text_ok(text):
+            keep = False  # the fixed probe question goes out instead of an unusable wording
         question = None
         if keep:
             text, question, _ = _slot_turn(text, tool_calls) if slot_buttons_enabled() else (text, None, None)
@@ -693,7 +719,7 @@ class LLMAgent:
         known, _, decision = (
             _sufficiency_view(ctx.report_args, ctx.user_texts, user_turns,
                               max_followups=self._max_followups, token_capped=ctx.capped,
-                              screen_asked=ctx.screen_asked)
+                              screen_asked=ctx.screen_asked, probe_asked=ctx.probe_asked)
             if enforce else ({}, (), None)
         )
         # With the flag off report_facts is not offered, so a stray call stays an unexpected tool call.
@@ -810,6 +836,7 @@ class LLMAgent:
             gap_known, gap_required, gap_decision = _sufficiency_view(
                 ctx.report_args, user_texts, user_turns, max_followups=self._max_followups, token_capped=ctx.capped,
                 screen_asked=ctx.screen_asked,
+                probe_asked=ctx.probe_asked,
             )
             unconfirmed = unconfirmed_items(gap_required, gap_known)
             # Only when no question is left to ask (the cap, or every item answered or declined).

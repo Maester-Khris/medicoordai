@@ -2,7 +2,7 @@ import re
 from typing import Literal
 
 from graph.base import GraphContext
-from services.triage_state import SCREEN_ID, SCREEN_QUESTION, UNIVERSAL_QUESTIONS
+from services.triage_state import PROBE_ID, SCREEN_ID, SCREEN_QUESTION, UNIVERSAL_QUESTIONS
 
 _TAG = re.compile(r"</?[A-Za-z_][^<>]*>")  # a tag opens with a letter, so "SBP < 90" and "pH <7.2" are left alone
 _LINE_BREAKS = re.compile(r"\s*[\r\n]+\s*")
@@ -113,10 +113,14 @@ _SUFFICIENCY_TEMPLATE = (
     "({sign_ids}) instead.\n"
     "Also report b:who, b:duration, b:severity (who and how old, how long and trend, how bad) whenever the "
     "patient's own words already answer them, with the verbatim quote; the system asks only for the rest.\n"
+    "{probe_id}: once the screen and basics are covered, write ONE plain question (one question mark, no condition "
+    "names, no advice) about what would make this patient's problem more serious, as your reply, with asking "
+    "{probe_id}. Report it answered with their verbatim reply, or declined.\n"
     "When every item is covered, call triage_response in the same reply as report_facts.\n"
 )
 _SUFFICIENCY_BLOCK = _SUFFICIENCY_TEMPLATE.format(
     screen_id=SCREEN_ID,
+    probe_id=PROBE_ID,
     screen_question=SCREEN_QUESTION,
     sign_ids=", ".join(f"u:{category}" for category in UNIVERSAL_QUESTIONS),
 )

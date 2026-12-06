@@ -76,7 +76,8 @@ def test_first_turn_asks_the_one_grouped_screen_in_fixed_words():
 
 
 def test_a_plain_denial_covers_the_screen_and_a_moderate_answer_stands_on_turn_two():
-    facts = [{"item_id": SCREEN_ID, "status": "answered", "quote": "no none of that"}]
+    facts = [{"item_id": SCREEN_ID, "status": "answered", "quote": "no none of that"},
+             {"item_id": "m:probe", "status": "answered", "quote": "none of that"}]
     history = [{"role": "user", "content": NEUTRAL}, {"role": "assistant", "content": SCREEN_QUESTION}]
     result = _go(_Fake(_resp(None, _triage("moderate"), _report(facts)), _resp("See a clinic.")), "no none of that", history)
     assert result["turn_type"] == "triage" and result["severity"] == "moderate"
@@ -85,7 +86,7 @@ def test_a_plain_denial_covers_the_screen_and_a_moderate_answer_stands_on_turn_t
 
 def test_no_report_after_the_screen_was_asked_declines_it_and_the_cap_rule_raises_moderate_to_urgent():
     history = [{"role": "user", "content": NEUTRAL}, {"role": "assistant", "content": SCREEN_QUESTION}]
-    result = _go(_Fake(_resp(None, _triage("moderate"), _report()), _resp("See a clinic soon.")), "hmm not sure", history)
+    result = _go(_Fake(_resp(None, _triage("moderate"), _report([{"item_id": "m:probe", "status": "answered", "quote": "not sure"}])), _resp("See a clinic soon.")), "hmm not sure", history)
     assert result["severity"] == "urgent"
     assert "chest" in result["response"].lower() and result["response"].endswith("call 211.")
 
@@ -96,7 +97,8 @@ def test_a_screen_that_was_never_asked_does_not_auto_decline():
 
 
 def test_a_covered_routine_answer_stays_routine():
-    facts = [{"item_id": SCREEN_ID, "status": "answered", "quote": "no none of that"}]
+    facts = [{"item_id": SCREEN_ID, "status": "answered", "quote": "no none of that"},
+             {"item_id": "m:probe", "status": "answered", "quote": "none of that"}]
     history = [{"role": "user", "content": NEUTRAL}, {"role": "assistant", "content": SCREEN_QUESTION}]
     result = _go(_Fake(_resp(None, _triage("routine"), _report(facts)), _resp("Rest.")), "no none of that", history)
     assert result["severity"] == "routine" and "could not confirm" not in result["response"]

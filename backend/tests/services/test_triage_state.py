@@ -36,9 +36,9 @@ def test_required_items_universal_first_then_complaint_by_ctas_level():
     items = required_items("T01", DATA)
     ids = [i.item_id for i in items]
     assert ids[:8] == [f"u:{c}" for c in RED_FLAG_PATTERNS]
-    assert ids[11:] == ["c:T01:0", "c:T01:1", "c:T01:2"]
-    assert [i.question for i in items[11:]] == ["Q1?", "Q2?", "Q3?"]
-    assert [i.ctas_level for i in items[11:]] == [1, 2, 3]
+    assert ids[11:] == ["c:T01:0", "c:T01:1", "c:T01:2", "m:probe"]  # the model-worded probe is always last
+    assert [i.question for i in items[11:-1]] == ["Q1?", "Q2?", "Q3?"]
+    assert [i.ctas_level for i in items[11:-1]] == [1, 2, 3]
     assert all(i.source == "universal" for i in items[:8])
 
 
@@ -50,7 +50,7 @@ def test_real_data_file_gives_complaint_items():
 @pytest.mark.parametrize("code", ["zzz", None, ""])
 def test_unknown_or_empty_complaint_gives_universal_only(code):
     items = required_items(code, DATA)
-    assert len(items) == 11 and {i.source for i in items} == {"universal", "basic"}
+    assert len(items) == 12 and items[-1].item_id == "m:probe" and {i.source for i in items[:11]} == {"universal", "basic"}
 
 
 def test_universal_questions_one_per_category_one_question_mark():
@@ -227,7 +227,7 @@ def test_unconfirmed_items_are_missing_plus_declined():
     required = required_items("003")
     known = verify_facts(_report({"item_id": SCREEN_ID, "status": "declined", "quote": "not sure"}), ["not sure"])
     ids = [i.item_id for i in unconfirmed_items(required, known)]
-    assert ids[:8] == [f"u:{c}" for c in RED_FLAG_PATTERNS] and all(i.startswith("c:003:") for i in ids[8:])  # basics are not unconfirmed
+    assert ids[:8] == [f"u:{c}" for c in RED_FLAG_PATTERNS] and all(i.startswith("c:003:") for i in ids[8:-1]) and ids[-1] == "m:probe"  # basics are not unconfirmed
 
 
 def test_unconfirmed_note_names_the_signs_in_plain_words_and_ends_without_the_911_line():
@@ -287,6 +287,6 @@ def test_auto_decline_after_the_grouped_question_covers_the_basics_too():
 def test_a_declined_basic_is_not_an_unconfirmed_safety_item():
     required = required_items(None)
     known = auto_decline_screen({}, required)
-    assert {i.item_id for i in unconfirmed_items(required, known)} == {f"u:{c}" for c in RED_FLAG_PATTERNS}
+    assert {i.item_id for i in unconfirmed_items(required, known)} == {*(f"u:{c}" for c in RED_FLAG_PATTERNS), "m:probe"}
     covered = {k: v for k, v in known.items() if k.startswith("b:")}
-    assert unconfirmed_items(required_items(None)[8:], covered) == ()
+    assert [i.item_id for i in unconfirmed_items(required_items(None)[8:], covered)] == ["m:probe"]

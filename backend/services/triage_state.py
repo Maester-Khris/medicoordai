@@ -57,6 +57,13 @@ BASIC_IDS: tuple[str, ...] = tuple(BASICS)
 BASICS_ONLY_PREFIX = "Please tell me "
 
 
+# One question about the signs that would make THIS patient's problem more serious, worded by the model for the
+# complaint and required by code before the stop. It carries no clinical list: the model words it, code checks that
+# it was asked once and answered or declined. The fixed text is the fallback when the model's wording is unusable.
+PROBE_ID = "m:probe"
+PROBE_QUESTION = "Is there any change in how this feels or how the person is acting that worries you?"
+
+
 def is_grouped_question(text: str) -> bool:
     """True for a message this module composed: the screen (with any basics) or the basics alone."""
     return text.startswith(SCREEN_QUESTION) or text.startswith(BASICS_ONLY_PREFIX)
@@ -93,6 +100,9 @@ class Decision:
     missing: tuple[RequiredItem, ...]
 
 
+_PROBE_ITEM = RequiredItem(PROBE_ID, PROBE_QUESTION, "complaint", None)
+
+
 @lru_cache(maxsize=1)
 def _load_data() -> list[dict]:
     return json.loads(_DATA_PATH.read_text(encoding="utf-8"))
@@ -102,7 +112,7 @@ def required_items(complaint_code: str | None, data: list[dict] | None = None) -
     items = [RequiredItem(f"u:{c}", UNIVERSAL_QUESTIONS[c], "universal", None) for c in RED_FLAG_PATTERNS]
     items += [RequiredItem(i, text, "basic", None) for i, text in BASICS.items()]
     if not complaint_code:
-        return tuple(items)
+        return (*items, _PROBE_ITEM)
     entry = next((e for e in (data if data is not None else _load_data()) if e.get("nacrs_code") == complaint_code), None)
     flags = sorted(
         (f for f in (entry or {}).get("red_flags") or [] if f.get("followup_question")),
@@ -114,13 +124,13 @@ def required_items(complaint_code: str | None, data: list[dict] | None = None) -
             continue
         seen.add(f["followup_question"])
         items.append(RequiredItem(f"c:{complaint_code}:{len(seen) - 1}", f["followup_question"], "complaint", f.get("ctas_level")))
-    return tuple(items)
+    return (*items, _PROBE_ITEM)
 
 
 def _valid_id(item_id: object) -> bool:
     if not isinstance(item_id, str):
         return False
-    if item_id == SCREEN_ID or item_id in BASICS:
+    if item_id in (SCREEN_ID, PROBE_ID) or item_id in BASICS:
         return True
     if item_id.startswith("u:"):
         return item_id[2:] in RED_FLAG_PATTERNS
@@ -191,6 +201,14 @@ def auto_decline_screen(known: KnownFacts, required: Sequence[RequiredItem]) -> 
         if item.source in ("universal", "basic") and item.item_id not in out:
             out[item.item_id] = VerifiedFact(item.item_id, "declined", None, "asked")
     return out
+
+
+def auto_decline_probe(known: KnownFacts, required: Sequence[RequiredItem]) -> KnownFacts:
+    """The probe question was asked and the patient replied, but nothing verifiable was reported for it: record it
+    as declined (never as answered), so it is not asked twice and the cap rule sees it."""
+    if PROBE_ID in known or not any(i.item_id == PROBE_ID for i in required):
+        return known
+    return {**known, PROBE_ID: VerifiedFact(PROBE_ID, "declined", None, "asked")}
 
 
 def unconfirmed_items(required: Sequence[RequiredItem], known: KnownFacts) -> tuple[RequiredItem, ...]:

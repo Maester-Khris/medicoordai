@@ -74,7 +74,8 @@ def test_basics_the_patient_already_gave_are_left_out_of_a_later_question():
 
 def test_after_the_grouped_question_was_asked_the_reply_covers_it_and_the_answer_stands():
     asked = SCREEN_QUESTION + " Also, please tell me who this is for and how old they are."
-    screen = [{"item_id": "u:screen", "status": "answered", "quote": "no"}]
+    screen = [{"item_id": "u:screen", "status": "answered", "quote": "no"},
+              {"item_id": "m:probe", "status": "answered", "quote": "no"}]
     history = [{"role": "user", "content": PATIENT}, {"role": "assistant", "content": asked}]
     result = _go(_Fake(_resp(None, _triage("moderate"), _report(screen)), _resp("See a clinic.")), "no, he is 4", history)
     assert result["turn_type"] == "triage" and result["severity"] == "moderate"
@@ -82,7 +83,8 @@ def test_after_the_grouped_question_was_asked_the_reply_covers_it_and_the_answer
 
 def test_an_unanswered_basic_never_raises_the_severity_at_the_cap():
     asked = SCREEN_QUESTION + " Also, please tell me how long this has been going on."
-    screen = [{"item_id": "u:screen", "status": "answered", "quote": "no"}]
+    screen = [{"item_id": "u:screen", "status": "answered", "quote": "no"},
+              {"item_id": "m:probe", "status": "answered", "quote": "no"}]
     history = [{"role": "user", "content": PATIENT}, {"role": "assistant", "content": asked}]
     result = _go(_Fake(_resp(None, _triage("routine"), _report(screen)), _resp("Rest.")), "no", history)
     assert result["severity"] == "routine" and "could not confirm" not in result["response"]

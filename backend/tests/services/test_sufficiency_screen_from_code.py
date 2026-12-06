@@ -99,6 +99,7 @@ def test_the_second_turn_can_use_facts_quoted_from_the_first_message() -> None:
         {"item_id": "b:who", "status": "answered", "quote": "it is for me"},
         {"item_id": "b:duration", "status": "answered", "quote": "sore for two days"},  # said in message 1
         {"item_id": "b:severity", "status": "answered", "quote": "it is mild"},
+        {"item_id": "m:probe", "status": "answered", "quote": "it is mild"},
     ]})
     client = _Scripted(_resp("ok", report, _call("triage_response", {"severity": "routine", "reasoning": "r", "information_sufficient": True})),
                        _resp("This looks routine. Please see a clinic in the next few days."))

@@ -42,6 +42,7 @@ COVERING = [
     {"item_id": "b:who", "status": "answered", "quote": "It is for me, I am 34"},
     {"item_id": "b:duration", "status": "answered", "quote": "two days ago"},
     {"item_id": "b:severity", "status": "answered", "quote": "it is mild"},
+    {"item_id": "m:probe", "status": "answered", "quote": "I can eat"},
 ]
 
 
