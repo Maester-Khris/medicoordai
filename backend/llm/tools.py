@@ -1,4 +1,5 @@
 from services.slots import ACTIVE_SLOT_TYPES
+from services.triage_state import CHECKLIST_IDS
 
 from .base import ToolDefinition
 
@@ -47,14 +48,14 @@ REPORT_FACTS = ToolDefinition(
             "items": {
                 "type": "object",
                 "properties": {
-                    "item_id": {"type": "string", "description": "A checklist id, e.g. u:screen."},
+                    "item_id": {"type": "string", "enum": list(CHECKLIST_IDS), "description": "Id."},
                     "status": {"type": "string", "enum": ["answered", "declined"]},
                     "quote": {"type": "string", "description": "Verbatim excerpt of the patient's own words."},
                 },
                 "required": ["item_id", "status", "quote"],
             },
         },
-        "asking": {"type": "string", "description": 'Id of the item your question is about, or "".'},
+        "asking": {"type": "string", "enum": [*CHECKLIST_IDS, ""], "description": "Asked id."},
     },
     required=["complaint_code", "facts", "asking"],
 )

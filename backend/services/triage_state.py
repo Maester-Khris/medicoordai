@@ -63,6 +63,14 @@ BASICS_ONLY_PREFIX = "Please tell me "
 PROBE_ID = "m:probe"
 PROBE_QUESTION = "Is there any change in how this feels or how the person is acting that worries you?"
 
+# The fixed ids a report may use; complaint item ids (c:CODE:N) are dynamic and are not listed.
+CHECKLIST_IDS: tuple[str, ...] = (
+    SCREEN_ID,
+    *(f"u:{category}" for category in RED_FLAG_PATTERNS),
+    *BASIC_IDS,
+    PROBE_ID,
+)
+
 
 def is_grouped_question(text: str) -> bool:
     """True for a message this module composed: the screen (with any basics) or the basics alone."""
