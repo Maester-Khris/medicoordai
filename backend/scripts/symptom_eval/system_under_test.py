@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 from graph.factory import get_graph_provider
 from llm.base import BaseLLMClient
+from llm.fact_store import InMemoryFactStore
 from llm.spend import InMemorySpendStore
 from llm.sync import run_sync
 from scripts.symptom_eval.graph_capture import CapturingGraphProvider
@@ -108,6 +109,7 @@ class LiveLLMAgentAdapter(SystemUnderTestPort):
             client=client or _eval_client(),
             graph_provider=self._capturing_provider,
             spend_store=InMemorySpendStore(),
+            fact_store=InMemoryFactStore(),
         )
 
     def respond(self, patient_message: str, history: list[dict], conversation_id: str) -> SystemTurnResult:

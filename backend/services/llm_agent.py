@@ -23,6 +23,7 @@ from config import (
 from graph.base import GraphContextProvider
 from graph.factory import get_graph_provider
 from llm.base import BaseLLMClient, LLMMessage, LLMResponse
+from llm.fact_store import FactStore
 from llm.spend import SpendStore, conversation_cap_reached
 from llm.tools import ALL_TOOLS, ASK_SLOT, REPORT_FACTS, TRIAGE_RESPONSE
 from services.slots import (
@@ -63,6 +64,7 @@ from services.triage_state import (
     auto_decline_probe,
     auto_decline_screen,
     decide,
+    merge_reported,
     missing_items,
     required_items,
     unconfirmed_items,
@@ -288,6 +290,7 @@ class _TurnContext:
     report_args: dict | None = None
     screen_asked: bool = False  # the last assistant message was the grouped screen, so a reply to it just arrived
     probe_asked: bool = False  # the screen went out, then the probe: the reply just arrived is its answer
+    prior_facts: list[dict] = field(default_factory=list)
     trace: list[str] = field(default_factory=list)  # what happened this turn, in order (ids and words only)
 
 
@@ -314,6 +317,7 @@ def _sufficiency_view(
     token_capped: bool = False,
     screen_asked: bool = False,
     probe_asked: bool = False,
+    prior_facts: Sequence[dict] = (),
 ) -> tuple[KnownFacts, tuple[RequiredItem, ...], Decision]:
     """Pure sufficiency view for one turn: verified facts, required checklist, and stop-rule decision.
 
@@ -323,8 +327,9 @@ def _sufficiency_view(
     raw_code = report_args.get("complaint_code") if isinstance(report_args, dict) else None
     code = raw_code if isinstance(raw_code, str) else None
     required = required_items(code)
+    reported = {"facts": merge_reported(prior_facts, report_args)} if prior_facts else report_args
     known = verify_facts(
-        report_args,
+        reported,
         patient_texts,
         regex_categories=[f.category for f in find_red_flags(patient_texts)],
     )
@@ -442,10 +447,12 @@ class LLMAgent:
         client: BaseLLMClient | None = None,
         graph_provider: GraphContextProvider | None = None,
         spend_store: SpendStore | None = None,
+        fact_store: FactStore | None = None,
     ) -> None:
         self._client = client or get_llm_client()
         self._graph_provider = graph_provider or get_graph_provider()
         self._spend_store = spend_store  # None: no cap (callers that have no conversation to count)
+        self._fact_store = fact_store
         self._max_followups = triage_max_followups()
         self._min_turns_before_triage = triage_min_turns()
         self._context_window = triage_context_window()
@@ -503,6 +510,15 @@ class LLMAgent:
             screen = self._screen_from_code(ctx)
             if screen is not None:
                 return screen
+        use_ledger = (
+            triage_sufficiency_mode() == "enforce"
+            and self._fact_store is not None
+            and conversation_id is not None
+        )
+        if use_ledger:
+            ctx.prior_facts = await self._load_facts(conversation_id)
+            if ctx.prior_facts:
+                ctx.trace.append("ledger_used")
         if flags and floor_mode == "enforce":
             result = await self._floor_triage(flags, messages, lat, lng, user_turns, ctx)
         else:
@@ -523,6 +539,8 @@ class LLMAgent:
                         "user_turns": user_turns,
                     },
                 )
+        if use_ledger:
+            await self._save_facts(conversation_id, merge_reported(ctx.prior_facts, ctx.report_args))
         if triage_sufficiency_mode() == "shadow":
             self._log_sufficiency_shadow(ctx, user_turns, result["turn_type"])
         return result
@@ -620,6 +638,26 @@ class LLMAgent:
             LLM_CAP_REACHED.inc()
             logger.warning("conversation_cap_reached", extra={"spent_tokens": spent})
         return _TurnContext(conversation_id=conversation_id, capped=capped, spent_before=spent)
+
+    async def _load_facts(self, conversation_id: str) -> list[dict]:
+        """Fail open so a broken store degrades to stateless verification instead of failing the turn."""
+        if self._fact_store is None:
+            return []
+        try:
+            loaded = await self._fact_store.load(conversation_id)
+            return loaded if isinstance(loaded, list) else []
+        except Exception as exc:
+            logger.warning("fact_store_failed", extra={"op": "load", "error_type": type(exc).__name__})
+            return []
+
+    async def _save_facts(self, conversation_id: str, facts: list[dict]) -> None:
+        """Persist merged raw facts when non-empty; never log quotes or fail the turn on store errors."""
+        if not facts or self._fact_store is None:
+            return
+        try:
+            await self._fact_store.save(conversation_id, facts)
+        except Exception as exc:
+            logger.warning("fact_store_failed", extra={"op": "save", "error_type": type(exc).__name__})
 
     async def _chat(self, ctx: _TurnContext, **call: object) -> LLMResponse:
         """The one place a model call is made and its tokens are counted."""
@@ -719,7 +757,8 @@ class LLMAgent:
         known, _, decision = (
             _sufficiency_view(ctx.report_args, ctx.user_texts, user_turns,
                               max_followups=self._max_followups, token_capped=ctx.capped,
-                              screen_asked=ctx.screen_asked, probe_asked=ctx.probe_asked)
+                              screen_asked=ctx.screen_asked, probe_asked=ctx.probe_asked,
+                              prior_facts=ctx.prior_facts)
             if enforce else ({}, (), None)
         )
         # With the flag off report_facts is not offered, so a stray call stays an unexpected tool call.
@@ -837,6 +876,7 @@ class LLMAgent:
                 ctx.report_args, user_texts, user_turns, max_followups=self._max_followups, token_capped=ctx.capped,
                 screen_asked=ctx.screen_asked,
                 probe_asked=ctx.probe_asked,
+                prior_facts=ctx.prior_facts,
             )
             unconfirmed = unconfirmed_items(gap_required, gap_known)
             # Only when no question is left to ask (the cap, or every item answered or declined).
@@ -1016,10 +1056,14 @@ def get_agent() -> LLMAgent:
     """
     global _agent
     if _agent is None:
+        from llm.fact_store import RedisFactStore
         from llm.spend import RedisSpendStore
         from services.wait_times import (
             redis_client,  # imported here: it needs UPSTASH_REDIS_URL at import
         )
 
-        _agent = LLMAgent(spend_store=RedisSpendStore(redis_client))
+        _agent = LLMAgent(
+            spend_store=RedisSpendStore(redis_client),
+            fact_store=RedisFactStore(redis_client),
+        )
     return _agent

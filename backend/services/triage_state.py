@@ -146,6 +146,24 @@ def _valid_id(item_id: object) -> bool:
     return len(parts) == 3 and parts[0] == "c" and bool(parts[1]) and parts[2].isdigit()
 
 
+def merge_reported(previous: Sequence[dict], current: object) -> list[dict]:
+    """Keep earlier reported facts when a later turn omits them; quotes are still verified each turn."""
+    curr_list = current.get("facts") if isinstance(current, dict) else current
+    merged: dict[str, dict] = {}
+    for source in (previous, curr_list if isinstance(curr_list, list) else ()):
+        for raw in source:
+            if not isinstance(raw, dict):
+                continue
+            item_id, status, quote = raw.get("item_id"), raw.get("status"), raw.get("quote")
+            if not isinstance(item_id, str) or status not in ("answered", "declined") or not isinstance(quote, str) or not quote:
+                continue
+            existing = merged.get(item_id)
+            if existing is not None and existing["status"] == "answered" and status == "declined":
+                continue
+            merged[item_id] = {"item_id": item_id, "status": status, "quote": quote[:400]}
+    return list(merged.values())[:40]
+
+
 def verify_facts(reported: object, patient_texts: Sequence[str], regex_categories: Sequence[str] = ()) -> KnownFacts:
     """Never raises. `reported` is the report_facts arguments (dict with `facts`) or the bare facts list."""
     facts = reported.get("facts") if isinstance(reported, dict) else reported
