@@ -106,7 +106,7 @@ def test_shadow_malformed_report_counts_as_no_report(monkeypatch, caplog) -> Non
         result = _respond(client, "my head hurts", [])
     assert result["turn_type"] == "followup" and result["response"] == "How long?"
     (event,) = _records(caplog, "sufficiency_shadow")
-    assert len(event.missing) == 8
+    assert sum(m.startswith('u:') for m in event.missing) == 8
 
 
 def test_off_mode_logs_nothing(monkeypatch, caplog) -> None:
@@ -118,7 +118,7 @@ def test_off_mode_logs_nothing(monkeypatch, caplog) -> None:
 
 def test_sufficiency_view_verifies_quotes_and_regex() -> None:
     known, required, decision = _sufficiency_view(None, ["hello"], 0, max_followups=4)
-    assert known == {} and len(required) == 8 and decision.action == "ask"
+    assert known == {} and len([r for r in required if r.source == 'universal']) == 8 and decision.action == "ask"
     report = {"complaint_code": "", "facts": [{"item_id": "u:choking", "status": "answered", "quote": "not said"}], "asking": ""}
     assert _sufficiency_view(report, ["hello"], 0, max_followups=4)[0] == {}
     known, _, _ = _sufficiency_view(None, ["I have chest pain"], 0, max_followups=4)
@@ -131,7 +131,7 @@ def test_sufficiency_view_verifies_quotes_and_regex() -> None:
 # ---- enforce (Task 5) -------------------------------------------------------------------------
 
 from services.llm_agent import capped_reply_fingerprint
-from services.triage_state import SAFE_FAILURE_LINE, SCREEN_QUESTION, UNIVERSAL_QUESTIONS
+from services.triage_state import BASIC_IDS, SAFE_FAILURE_LINE, SCREEN_QUESTION, UNIVERSAL_QUESTIONS
 
 GENERIC_LINES = (
     "Could you tell me more about your symptoms?",
@@ -144,6 +144,7 @@ def _all_reported(text: str) -> dict:
     """A report that answers all 8 universal items with one quote found in `text`."""
     quote = text.split(",")[0]
     facts = [{"item_id": f"u:{c}", "status": "answered", "quote": quote} for c in UNIVERSAL_QUESTIONS]
+    facts += [{"item_id": i, "status": "answered", "quote": quote} for i in BASIC_IDS]
     return _report(facts)
 
 
@@ -164,16 +165,17 @@ def test_enforce_suppresses_classification_when_items_missing_and_asks_fixed_que
     client = _Recorder(_resp("Anything else going on?", _triage("routine"), _report()))
     result = _respond(client, NEUTRAL, HISTORY)  # 3 user turns: the old min-turn gate would let this through
     assert result["turn_type"] == "followup" and result["severity"] is None
-    assert result["response"] == SCREEN_QUESTION
+    assert result["response"].startswith(SCREEN_QUESTION)
     assert result["sufficiency"]["replaced_question"] is True
-    assert result["sufficiency"]["missing"][0] == "u:chest_pain" and len(result["sufficiency"]["missing"]) == 8
+    assert result["sufficiency"]["missing"][0] == "u:chest_pain"
+    assert sum(m.startswith("u:") for m in result["sufficiency"]["missing"]) == 8
 
 
 def test_enforce_sends_the_fixed_screen_even_when_the_model_words_it_differently(monkeypatch) -> None:
     monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
     client = _Recorder(_resp("Is there any pain in your chest?", _report(asking="u:screen")))
     result = _respond(client, NEUTRAL, [])
-    assert result["response"] == SCREEN_QUESTION
+    assert result["response"].startswith(SCREEN_QUESTION)
     assert result["sufficiency"]["replaced_question"] is True
 
 
@@ -185,7 +187,7 @@ def test_enforce_sends_the_fixed_screen_even_when_the_model_words_it_differently
 def test_enforce_never_shows_generic_line(monkeypatch, response: LLMResponse) -> None:
     monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
     result = _respond(_Recorder(response), NEUTRAL, [])
-    assert result["response"] not in GENERIC_LINES and result["response"] == SCREEN_QUESTION
+    assert result["response"] not in GENERIC_LINES and result["response"].startswith(SCREEN_QUESTION)
 
 
 def test_enforce_reclassifies_instead_of_generic_line_when_nothing_is_missing(monkeypatch) -> None:
@@ -203,7 +205,7 @@ def test_enforce_replaces_reask_of_answered_item(monkeypatch, caplog) -> None:
     client = _Recorder(_resp("Are you choking?", _report(facts, "u:choking")))
     with caplog.at_level(logging.INFO, logger="services.llm_agent"):
         result = _respond(client, text, [])
-    assert result["response"] == SCREEN_QUESTION
+    assert result["response"].startswith(SCREEN_QUESTION)
     assert result["sufficiency"]["replaced_question"] is True
     assert len(_records(caplog, "sufficiency_reask_blocked")) == 1
 
@@ -229,7 +231,7 @@ def test_cap_with_gaps_raises_routine_to_moderate_and_appends_line(monkeypatch) 
     history = [m for i in range(5) for m in ({"role": "user", "content": f"{NEUTRAL} {i}"}, {"role": "assistant", "content": "ok"})]
     result = _respond(_Recorder(_resp(None, _triage("routine"), _report()), _resp("You are fine.")), NEUTRAL, history)
     assert result["severity"] == "moderate" and result["response"].endswith(SAFE_FAILURE_LINE)
-    assert len(result["sufficiency"]["missing"]) == 8
+    assert sum(m.startswith("u:") for m in result["sufficiency"]["missing"]) == 8
 
 
 @pytest.mark.parametrize("severity", ["urgent", "emergent"])

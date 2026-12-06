@@ -53,8 +53,7 @@ from services.triage_eval import (
 )
 from services.triage_state import (
     SAFE_FAILURE_LINE,
-    SCREEN_ID,
-    SCREEN_QUESTION,
+    is_grouped_question,
     Decision,
     KnownFacts,
     RequiredItem,
@@ -259,7 +258,8 @@ def capped_reply_fingerprint() -> str:
     sample_facility = {"name": "Sample Hospital", "address": "1 Sample St", "distanceKm": 1.0}
     # The line exists only under enforce, so the hash of every other configuration stays what it was.
     extra = (
-        [SAFE_FAILURE_LINE, SCREEN_QUESTION, unconfirmed_note(required_items(None)[:3])]
+        [SAFE_FAILURE_LINE, decide(required_items(None), 0, 5, False).next_item.question,
+         decide(required_items(None)[8:], 0, 5, False).next_item.question, unconfirmed_note(required_items(None)[:3])]
         if triage_sufficiency_mode() == "enforce" else []
     )
     return "\n".join([
@@ -455,7 +455,7 @@ class LLMAgent:
         # The red-flag floor reads everything the patient has said, not only this message.
         ctx.user_texts = [m["content"] for m in history if m.get("role") == "user"] + [user_message]
         last_assistant = next((m for m in reversed(history) if m.get("role") == "assistant"), None)
-        ctx.screen_asked = bool(last_assistant) and str(last_assistant.get("content", "")).strip() == SCREEN_QUESTION
+        ctx.screen_asked = bool(last_assistant) and is_grouped_question(str(last_assistant.get("content", "")).strip())
         floor_mode = red_flag_floor_mode()
         flags = find_red_flags(ctx.user_texts) if floor_mode != "off" else []
         if flags and floor_mode == "enforce":
@@ -525,7 +525,7 @@ class LLMAgent:
         if isinstance(asking, str) and asking in known:
             logger.warning("sufficiency_reask_blocked", extra={"asking": asking})
         # The grouped screen always goes out in its fixed neutral words, never the model's version of it.
-        keep = bool(text) and item is not None and item.item_id != SCREEN_ID and asking == item.item_id
+        keep = bool(text) and item is not None and item.source == "complaint" and asking == item.item_id
         question = None
         if keep:
             text, question, _ = _slot_turn(text, tool_calls) if slot_buttons_enabled() else (text, None, None)

@@ -3,6 +3,7 @@ import pytest
 from services.red_flags import RED_FLAG_PATTERNS
 from services.triage_state import (
     RequiredItem,
+    BASIC_IDS,
     SAFE_FAILURE_LINE,
     SCREEN_ID,
     SCREEN_QUESTION,
@@ -35,21 +36,21 @@ def test_required_items_universal_first_then_complaint_by_ctas_level():
     items = required_items("T01", DATA)
     ids = [i.item_id for i in items]
     assert ids[:8] == [f"u:{c}" for c in RED_FLAG_PATTERNS]
-    assert ids[8:] == ["c:T01:0", "c:T01:1", "c:T01:2"]
-    assert [i.question for i in items[8:]] == ["Q1?", "Q2?", "Q3?"]
-    assert [i.ctas_level for i in items[8:]] == [1, 2, 3]
+    assert ids[11:] == ["c:T01:0", "c:T01:1", "c:T01:2"]
+    assert [i.question for i in items[11:]] == ["Q1?", "Q2?", "Q3?"]
+    assert [i.ctas_level for i in items[11:]] == [1, 2, 3]
     assert all(i.source == "universal" for i in items[:8])
 
 
 def test_real_data_file_gives_complaint_items():
     items = required_items("003")
-    assert len(items) > 8 and items[8].item_id.startswith("c:003:")
+    assert len(items) > 11 and items[11].item_id.startswith("c:003:")
 
 
 @pytest.mark.parametrize("code", ["zzz", None, ""])
 def test_unknown_or_empty_complaint_gives_universal_only(code):
     items = required_items(code, DATA)
-    assert len(items) == 8 and all(i.item_id.startswith("u:") for i in items)
+    assert len(items) == 11 and {i.source for i in items} == {"universal", "basic"}
 
 
 def test_universal_questions_one_per_category_one_question_mark():
@@ -136,7 +137,7 @@ def test_decide_covered_classifies_on_turn_one():
 
 
 def test_decide_asks_next_missing_in_order():
-    miss = required_items("003")[8:11]
+    miss = required_items("003")[11:14]
     d = decide(miss, user_turns=1, max_followups=4, token_capped=False)
     assert d.action == "ask" and d.next_item == miss[0] and d.missing == miss
 
@@ -226,7 +227,7 @@ def test_unconfirmed_items_are_missing_plus_declined():
     required = required_items("003")
     known = verify_facts(_report({"item_id": SCREEN_ID, "status": "declined", "quote": "not sure"}), ["not sure"])
     ids = [i.item_id for i in unconfirmed_items(required, known)]
-    assert ids[:8] == [f"u:{c}" for c in RED_FLAG_PATTERNS] and all(i.startswith("c:003:") for i in ids[8:])
+    assert ids[:8] == [f"u:{c}" for c in RED_FLAG_PATTERNS] and all(i.startswith("c:003:") for i in ids[8:])  # basics are not unconfirmed
 
 
 def test_unconfirmed_note_names_the_signs_in_plain_words_and_ends_without_the_911_line():
@@ -237,3 +238,55 @@ def test_unconfirmed_note_names_the_signs_in_plain_words_and_ends_without_the_91
 
 def test_safe_failure_line_ends_with_911_line():
     assert SAFE_FAILURE_LINE.endswith("If this is an emergency, call 911. For other health help, call 211.")
+
+
+# ---- basics: who/age, duration and trend, how bad -------------------------------------------------
+
+def _basics(*known_ids):
+    known = {i: VerifiedFact(i, "answered", "q", "quote") for i in known_ids}
+    return missing_items(required_items(None), known)
+
+
+def test_three_basic_items_follow_the_universal_ones_and_are_not_safety_items():
+    items = required_items("T01", DATA)
+    assert [i.item_id for i in items[8:11]] == list(BASIC_IDS) == ["b:who", "b:duration", "b:severity"]
+    assert all(i.source == "basic" and i.ctas_level is None for i in items[8:11])
+    assert items[11].item_id.startswith("c:")
+
+
+def test_the_first_question_is_the_screen_plus_every_missing_basic_in_one_question_mark():
+    d = decide(_basics(), user_turns=0, max_followups=5, token_capped=False)
+    q = d.next_item.question
+    assert q.startswith(SCREEN_QUESTION) and q.count("?") == 1
+    for words in ("who", "how old", "how long", "worse", "how bad"):
+        assert words in q.lower(), words
+
+
+def test_a_basic_the_patient_already_answered_is_not_asked_again():
+    q = decide(_basics("b:who", "b:duration"), user_turns=0, max_followups=5, token_capped=False).next_item.question
+    assert "how old" not in q.lower() and "how long" not in q.lower() and "how bad" in q.lower()
+
+
+def test_when_only_basics_are_missing_the_screen_is_not_repeated():
+    known = {f"u:{c}": VerifiedFact(f"u:{c}", "answered", "no", "quote") for c in RED_FLAG_PATTERNS}
+    missing = missing_items(required_items(None), known)
+    q = decide(missing, user_turns=1, max_followups=5, token_capped=False).next_item.question
+    assert SCREEN_QUESTION not in q and "how long" in q.lower() and "?" in q
+
+
+def test_a_verified_quote_answers_a_basic():
+    known = verify_facts(_report({"item_id": "b:duration", "status": "answered", "quote": "three days"}), ["three days now"])
+    assert known["b:duration"].basis == "quote"
+
+
+def test_auto_decline_after_the_grouped_question_covers_the_basics_too():
+    out = auto_decline_screen({}, required_items(None))
+    assert all(out[i].status == "declined" for i in BASIC_IDS)
+
+
+def test_a_declined_basic_is_not_an_unconfirmed_safety_item():
+    required = required_items(None)
+    known = auto_decline_screen({}, required)
+    assert {i.item_id for i in unconfirmed_items(required, known)} == {f"u:{c}" for c in RED_FLAG_PATTERNS}
+    covered = {k: v for k, v in known.items() if k.startswith("b:")}
+    assert unconfirmed_items(required_items(None)[8:], covered) == ()

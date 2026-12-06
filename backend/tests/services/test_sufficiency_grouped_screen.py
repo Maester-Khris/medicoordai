@@ -71,7 +71,7 @@ def test_cap_is_five_under_enforce_and_four_otherwise(monkeypatch):
 
 def test_first_turn_asks_the_one_grouped_screen_in_fixed_words():
     result = _go(_Fake(_resp("Are you having chest pain?", _report(asking=SCREEN_ID))), NEUTRAL, [])
-    assert result["turn_type"] == "followup" and result["response"] == SCREEN_QUESTION
+    assert result["turn_type"] == "followup" and result["response"].startswith(SCREEN_QUESTION)
     assert result["sufficiency"]["replaced_question"] is True
 
 

@@ -111,6 +111,8 @@ _SUFFICIENCY_TEMPLATE = (
     "Report {screen_id} as answered with the patient's own denial only when they clearly say none of it applies; "
     "as declined when they are not sure or will not say. If they name a sign, report that sign's id "
     "({sign_ids}) instead.\n"
+    "Also report b:who, b:duration, b:severity (who and how old, how long and trend, how bad) whenever the "
+    "patient's own words already answer them, with the verbatim quote; the system asks only for the rest.\n"
     "When every item is covered, call triage_response in the same reply as report_facts.\n"
 )
 _SUFFICIENCY_BLOCK = _SUFFICIENCY_TEMPLATE.format(

@@ -46,6 +46,21 @@ SIGN_NAMES: dict[str, str] = {
     "airway_swelling": "throat or tongue swelling",
 }
 
+# The baseline's own opening checklist (who, how long, how bad), asked in the screen turn and skipped when
+# the patient's words already answer it. They are information, not safety items: never raise a severity.
+BASICS: dict[str, str] = {
+    "b:who": "who this is for and how old they are",
+    "b:duration": "how long this has been going on and whether it is getting worse",
+    "b:severity": "how bad it is (mild, moderate or severe) and whether they can drink and do normal things",
+}
+BASIC_IDS: tuple[str, ...] = tuple(BASICS)
+BASICS_ONLY_PREFIX = "Please tell me "
+
+
+def is_grouped_question(text: str) -> bool:
+    """True for a message this module composed: the screen (with any basics) or the basics alone."""
+    return text.startswith(SCREEN_QUESTION) or text.startswith(BASICS_ONLY_PREFIX)
+
 SAFE_FAILURE_LINE = (
     "I could not confirm every safety question, so an in-person check is the safe choice. "
     "If this is an emergency, call 911. For other health help, call 211."
@@ -56,7 +71,7 @@ SAFE_FAILURE_LINE = (
 class RequiredItem:
     item_id: str
     question: str
-    source: Literal["universal", "complaint"]
+    source: Literal["universal", "basic", "complaint"]
     ctas_level: int | None
 
 
@@ -85,6 +100,7 @@ def _load_data() -> list[dict]:
 
 def required_items(complaint_code: str | None, data: list[dict] | None = None) -> tuple[RequiredItem, ...]:
     items = [RequiredItem(f"u:{c}", UNIVERSAL_QUESTIONS[c], "universal", None) for c in RED_FLAG_PATTERNS]
+    items += [RequiredItem(i, text, "basic", None) for i, text in BASICS.items()]
     if not complaint_code:
         return tuple(items)
     entry = next((e for e in (data if data is not None else _load_data()) if e.get("nacrs_code") == complaint_code), None)
@@ -104,7 +120,7 @@ def required_items(complaint_code: str | None, data: list[dict] | None = None) -
 def _valid_id(item_id: object) -> bool:
     if not isinstance(item_id, str):
         return False
-    if item_id == SCREEN_ID:
+    if item_id == SCREEN_ID or item_id in BASICS:
         return True
     if item_id.startswith("u:"):
         return item_id[2:] in RED_FLAG_PATTERNS
@@ -142,7 +158,18 @@ def missing_items(required: Sequence[RequiredItem], known: KnownFacts) -> tuple[
     return tuple(i for i in required if i.item_id not in known)
 
 
-_SCREEN_ITEM = RequiredItem(SCREEN_ID, SCREEN_QUESTION, "universal", None)
+def _grouped_question(gaps: Sequence[RequiredItem]) -> RequiredItem:
+    """The screen when any universal item is open, then the open basics, as one message with one question mark."""
+    basics = [BASICS[i.item_id] for i in gaps if i.source == "basic"]
+    screen = any(i.source == "universal" for i in gaps)
+    ask = ("Also, please tell me " + _join(basics) + ".") if basics else ""
+    if screen:
+        return RequiredItem(SCREEN_ID, f"{SCREEN_QUESTION} {ask}".strip(), "universal", None)
+    return RequiredItem(BASIC_IDS[0], f"{BASICS_ONLY_PREFIX}{_join(basics)}?", "basic", None)
+
+
+def _join(parts: Sequence[str]) -> str:
+    return ", ".join(parts[:-1]) + (", and " if len(parts) > 2 else " and ") + parts[-1] if len(parts) > 1 else parts[0]
 
 
 def decide(missing: Sequence[RequiredItem], user_turns: int, max_followups: int, token_capped: bool) -> Decision:
@@ -151,8 +178,9 @@ def decide(missing: Sequence[RequiredItem], user_turns: int, max_followups: int,
         return Decision("classify", None, ())
     if token_capped or user_turns >= max_followups:
         return Decision("classify_with_gaps", None, gaps)
-    # Universal items are asked together, as the one grouped screen, never one per turn.
-    return Decision("ask", _SCREEN_ITEM if gaps[0].source == "universal" else gaps[0], gaps)
+    # Universal and basic items are asked together, as one grouped message, never one per turn.
+    grouped = gaps[0].source in ("universal", "basic")
+    return Decision("ask", _grouped_question(gaps) if grouped else gaps[0], gaps)
 
 
 def auto_decline_screen(known: KnownFacts, required: Sequence[RequiredItem]) -> KnownFacts:
@@ -160,14 +188,17 @@ def auto_decline_screen(known: KnownFacts, required: Sequence[RequiredItem]) -> 
     still open is recorded as declined (never as answered), so it is not asked again and the cap rule sees it."""
     out = dict(known)
     for item in required:
-        if item.source == "universal" and item.item_id not in out:
+        if item.source in ("universal", "basic") and item.item_id not in out:
             out[item.item_id] = VerifiedFact(item.item_id, "declined", None, "asked")
     return out
 
 
 def unconfirmed_items(required: Sequence[RequiredItem], known: KnownFacts) -> tuple[RequiredItem, ...]:
     """Items missing or declined: the ones the patient never actually confirmed."""
-    return tuple(i for i in required if i.item_id not in known or known[i.item_id].status == "declined")
+    return tuple(
+        i for i in required
+        if i.source != "basic" and (i.item_id not in known or known[i.item_id].status == "declined")
+    )
 
 
 def unconfirmed_note(items: Sequence[RequiredItem]) -> str:
