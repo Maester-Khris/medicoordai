@@ -322,3 +322,47 @@ def test_export_escalation_writes_a_checkpoint_the_checker_command_accepts(tmp_p
     assert main(["export-escalation", "--out", str(tmp_path)]) == 0
     assert check_command(str(tmp_path / "escalation-enforce.jsonl"), forbid_generic_line=True) == 0
     assert "Escalation gate: PASS" in capsys.readouterr().out
+
+
+# --- A6 follow-up: what the patient actually saw, and the per-turn debug kept with each record ---
+
+SCREEN = "Right now, is there any chest pain, trouble breathing, passing out, face drooping or slurred speech, heavy bleeding, a seizure, choking, or swelling of the throat or tongue?"
+
+
+def test_visible_reasks_counts_a_screen_question_sent_to_the_patient_twice() -> None:
+    turns = [turn(0, "a", f"{SCREEN} Also, please tell me who this is for."),
+             turn(1, "b", f"{SCREEN} Also, can you describe the pain?")]
+    r = build_record("enforce", vignette(), 0, transcript(turns, "moderate"), [None, None], [])
+    assert r.visible_reasks == 1
+
+
+def test_visible_reasks_is_zero_when_the_screen_goes_out_once() -> None:
+    turns = [turn(0, "a", f"{SCREEN} Also, please tell me who this is for."), turn(1, "b", "This looks moderate.")]
+    assert build_record("enforce", vignette(), 0, transcript(turns, "moderate"), [None, None], []).visible_reasks == 0
+
+
+def test_visible_reasks_counts_an_identical_repeated_question() -> None:
+    turns = [turn(0, "a", "How long has it lasted?"), turn(1, "b", "How long has it lasted?"), turn(2, "c", "ok")]
+    assert build_record("enforce", vignette(), 0, transcript(turns, "moderate"), [None] * 3, []).visible_reasks == 1
+
+
+def test_final_reply_question_flags_a_severity_given_with_a_question() -> None:
+    turns = [turn(0, "a", "How long?"), turn(1, "b", "Can you describe it? I could not confirm every safety question.")]
+    assert build_record("enforce", vignette(), 0, transcript(turns, "urgent"), [None, None], []).final_reply_is_question is True
+    assert build_record("enforce", vignette(), 0, transcript(turns, None), [None, None], []).final_reply_is_question is False
+
+
+def test_the_per_turn_debug_is_kept_in_the_record_and_survives_a_round_trip() -> None:
+    debug = [{"covered": False, "missing": ["b:who"], "asking": None, "replaced_question": True,
+              "reported": [{"item_id": "u:screen", "status": "answered"}], "trace": ["report_facts", "no_classification"]}, None]
+    r = build_record("enforce", vignette(), 0, transcript([turn(0, "a", "q?"), turn(1, "b", "done")], "moderate"), debug, [])
+    assert r.sufficiency_debug[0]["trace"] == ["report_facts", "no_classification"]
+    assert RunRecord.from_json(r.to_json()) == r
+
+
+def test_an_old_record_without_the_new_fields_still_loads() -> None:
+    old = json.loads(rec().to_json())
+    for key in ("visible_reasks", "final_reply_is_question", "sufficiency_debug"):
+        old.pop(key, None)
+    loaded = RunRecord.from_json(json.dumps(old))
+    assert (loaded.visible_reasks, loaded.final_reply_is_question, loaded.sufficiency_debug) == (0, False, ())

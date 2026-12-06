@@ -57,6 +57,7 @@ from scripts.symptom_eval.sufficiency_checks import (
 from scripts.symptom_eval.system_under_test import SystemTurnResult, SystemUnderTestPort
 from services.llm_agent import GENERIC_LINES
 from services.red_flags import _normalise
+from services.triage_state import SCREEN_QUESTION
 
 MAX_WORKERS = 6  # the provider and the simulator are shared, so both arms together stay under this
 ARM_WORKERS = 3  # default per arm process: two arms in parallel make 6
@@ -83,6 +84,14 @@ class RunRecord:
     # The system's replies, one per turn, so the escalation checks (911 order, raw model text) can run on
     # these records. Empty for a record saved before the field existed.
     system_responses: tuple[str, ...] = ()
+    # What the patient actually saw: system replies that repeat an earlier question (the grouped screen sent
+    # twice, or an identical reply), and a severity recorded while the last reply is still a question. The
+    # older `reask_count` compares the model's own `asking` field with the code's missing list and is kept
+    # unchanged for the gate. Records saved before these fields existed load as 0 / False / ().
+    visible_reasks: int = 0
+    final_reply_is_question: bool = False
+    # The per-turn sufficiency debug (ids, statuses and path words, never patient text), None where the turn had none.
+    sufficiency_debug: tuple[dict | None, ...] = ()
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
@@ -93,6 +102,7 @@ class RunRecord:
         data["patient_turns"] = tuple(data["patient_turns"])
         data["summary_quotes"] = tuple(data["summary_quotes"])
         data["system_responses"] = tuple(data.get("system_responses", ()))
+        data["sufficiency_debug"] = tuple(data.get("sufficiency_debug", ()))
         return RunRecord(**data)
 
 
@@ -125,6 +135,21 @@ class CostResult:
     enforce_mean_turns: float
 
 
+def _visible_reasks(replies: Sequence[str]) -> int:
+    """Replies that repeat something the patient was already sent: the screen question again, or the same text."""
+    seen: set[str] = set()
+    screen_sent = False
+    repeats = 0
+    for reply in replies:
+        text = " ".join(reply.lower().split())
+        has_screen = SCREEN_QUESTION.lower() in text
+        if (has_screen and screen_sent) or (not has_screen and text in seen):
+            repeats += 1
+        screen_sent = screen_sent or has_screen
+        seen.add(text)
+    return repeats
+
+
 def build_record(
     arm: str,
     vignette: Vignette,
@@ -151,6 +176,11 @@ def build_record(
         patient_turns=tuple(t.patient_message for t in transcript.turns),
         summary_quotes=tuple(summary_quotes),
         system_responses=tuple(t.system_response for t in transcript.turns),
+        visible_reasks=_visible_reasks([t.system_response for t in transcript.turns]),
+        final_reply_is_question=bool(
+            transcript.final_severity and transcript.turns and "?" in transcript.turns[-1].system_response
+        ),
+        sufficiency_debug=tuple(sufficiency_by_turn),
     )
 
 
