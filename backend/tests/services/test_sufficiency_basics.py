@@ -56,10 +56,17 @@ def test_the_first_turn_asks_the_screen_and_every_basic_in_one_message():
     assert result["response"].startswith(SCREEN_QUESTION) and "how long" in result["response"].lower()
 
 
-def test_basics_the_patient_already_gave_are_left_out_of_the_question():
+def test_the_first_message_asks_every_basic_even_when_the_patient_gave_some():
+    # Sent by code with no model call, so nothing is read from the first message yet.
+    result = _go(_Fake(), PATIENT, [])
+    assert result["response"].startswith(SCREEN_QUESTION) and "how old" in result["response"].lower()
+
+
+def test_basics_the_patient_already_gave_are_left_out_of_a_later_question():
     facts = [{"item_id": "b:who", "status": "answered", "quote": "4 year old"},
              {"item_id": "b:duration", "status": "answered", "quote": "three days"}]
-    result = _go(_Fake(_resp(None, _triage(), _report(facts))), PATIENT, [])
+    prior = [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "ok"}]
+    result = _go(_Fake(_resp(None, _triage(), _report(facts))), PATIENT, prior)
     text = result["response"]
     assert text.startswith(SCREEN_QUESTION) and "how bad" in text.lower()
     assert "how old" not in text.lower() and "how long" not in text.lower()

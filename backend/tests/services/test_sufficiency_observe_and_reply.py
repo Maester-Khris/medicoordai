@@ -74,7 +74,7 @@ def test_debug_lists_reported_ids_and_statuses_but_no_quotes() -> None:
 
 def test_debug_trace_names_the_path_of_a_followup_turn() -> None:
     # the model reports facts only (no classification), so the code asks and the turn forces nothing yet
-    result = _respond(_Scripted(_resp("ok", _report([]))), message="I feel ill", history=[])
+    result = _respond(_Scripted(_resp("ok", _report([]))), message="I feel ill", history=[{"role": "user", "content": "hello"}, {"role": "assistant", "content": "ok"}])
     assert result["turn_type"] != "triage"
     trace = result["sufficiency"]["trace"]
     assert "report_facts" in trace and "no_classification" in trace
@@ -89,7 +89,7 @@ def test_debug_trace_marks_a_classification_after_a_forced_call() -> None:
 
 def test_a_malformed_report_still_gives_an_empty_reported_list() -> None:
     bad = _call("report_facts", {"facts": "not a list", "asking": ""})
-    result = _respond(_Scripted(_resp("ok", bad)), message="I feel ill", history=[])
+    result = _respond(_Scripted(_resp("ok", bad)), message="I feel ill", history=[{"role": "user", "content": "hello"}, {"role": "assistant", "content": "ok"}])
     assert result["sufficiency"]["reported"] == []
 
 

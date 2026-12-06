@@ -16,6 +16,11 @@ HISTORY = [
 ]
 
 
+# A conversation that is already under way: the first message of an enforced conversation is answered by code
+# with the fixed screen and no model call, so tests of the model path start one turn later.
+PRIOR = [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "ok"}]
+
+
 def _call(name: str, args: dict | str) -> dict:
     return {"id": name, "name": name, "arguments": args if isinstance(args, str) else json.dumps(args)}
 
@@ -69,7 +74,7 @@ def test_off_mode_never_offers_report_facts_and_prompt_unchanged(monkeypatch) ->
 def test_shadow_and_enforce_offer_report_facts_and_the_prompt_block(monkeypatch, mode: str) -> None:
     monkeypatch.setenv("TRIAGE_SUFFICIENCY", mode)
     client = _Recorder(_resp("How long has it lasted?"))
-    _respond(client, "my head hurts", [])
+    _respond(client, "my head hurts", PRIOR)
     call = client.calls[0]
     assert call["tools"] == ["triage_response", "report_facts"]
     assert "report_facts" in call["messages"][0].content
@@ -155,7 +160,7 @@ def _grow(history: list[dict], user: str, result: dict) -> list[dict]:
 def test_enforce_classifies_on_turn_one_when_all_items_reported_with_valid_quotes(monkeypatch) -> None:
     monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
     client = _Recorder(_resp(None, _triage("routine"), _all_reported(NEUTRAL)), _resp("Rest and see a pharmacist."))
-    result = _respond(client, NEUTRAL, [])
+    result = _respond(client, NEUTRAL, PRIOR)
     assert result["turn_type"] == "triage" and result["severity"] == "routine"
     assert result["sufficiency"]["covered"] is True and result["sufficiency"]["missing"] == []
 
@@ -193,7 +198,7 @@ def test_enforce_never_shows_generic_line(monkeypatch, response: LLMResponse) ->
 def test_enforce_reclassifies_instead_of_generic_line_when_nothing_is_missing(monkeypatch) -> None:
     monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
     client = _Recorder(_resp(None, _all_reported(NEUTRAL)), _resp(None, _triage("moderate")), _resp("See a clinic."))
-    result = _respond(client, NEUTRAL, [])
+    result = _respond(client, NEUTRAL, PRIOR)
     assert result["turn_type"] == "triage" and result["severity"] == "moderate"
     assert client.calls[1]["force_tool"] == "triage_response"
 
@@ -204,7 +209,7 @@ def test_enforce_replaces_reask_of_answered_item(monkeypatch, caplog) -> None:
     facts = [{"item_id": "u:choking", "status": "answered", "quote": "no choking"}]
     client = _Recorder(_resp("Are you choking?", _report(facts, "u:choking")))
     with caplog.at_level(logging.INFO, logger="services.llm_agent"):
-        result = _respond(client, text, [])
+        result = _respond(client, text, PRIOR)
     assert result["response"].startswith(SCREEN_QUESTION)
     assert result["sufficiency"]["replaced_question"] is True
     assert len(_records(caplog, "sufficiency_reask_blocked")) == 1
@@ -244,7 +249,7 @@ def test_cap_with_gaps_keeps_urgent_and_emergent(monkeypatch, severity: str) -> 
 
 def test_emergent_bypasses_gate_with_gaps(monkeypatch) -> None:
     monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
-    result = _respond(_Recorder(_resp(None, _triage("emergent"), _report()), _resp("Go now.")), NEUTRAL, [])
+    result = _respond(_Recorder(_resp(None, _triage("emergent"), _report()), _resp("Go now.")), NEUTRAL, PRIOR)
     assert result["turn_type"] == "triage" and result["severity"] == "emergent"
 
 
@@ -290,7 +295,7 @@ def test_the_hard_forced_retry_tells_the_model_to_call_only_triage_response(monk
     so the retry must offer triage_response only and say so in the last message."""
     monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enforce")
     client = _Recorder(_resp(None, _all_reported(NEUTRAL)), _resp(None, _triage("moderate")), _resp("See a clinic."))
-    _respond(client, NEUTRAL, [])
+    _respond(client, NEUTRAL, PRIOR)
     soft, hard = client.calls[0], client.calls[1]
     assert hard["force_tool"] == "triage_response" and hard["tools"] == ["triage_response"]
     assert hard["messages"][-1].role == "user" and "report_facts" in hard["messages"][-1].content
@@ -306,7 +311,7 @@ def _red_flag_turn(monkeypatch, model_severity: str, mismatch: str) -> dict:
     monkeypatch.setenv("RED_FLAG_FLOOR_MODE", "shadow")
     monkeypatch.setenv("EMERGENCY_MISMATCH_MODE", mismatch)
     client = _Recorder(_resp("Please rest.", _triage(model_severity), _report()), _resp("Please rest."))
-    return _respond(client, RED_FLAG_TEXT, [])
+    return _respond(client, RED_FLAG_TEXT, PRIOR)
 
 
 def test_a_red_flag_text_is_not_held_by_the_stop_rule_and_the_mismatch_rule_raises_it(monkeypatch) -> None:

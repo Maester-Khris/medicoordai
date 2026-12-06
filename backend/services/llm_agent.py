@@ -474,6 +474,12 @@ class LLMAgent:
         ctx.screen_asked = bool(last_assistant) and is_grouped_question(str(last_assistant.get("content", "")).strip())
         floor_mode = red_flag_floor_mode()
         flags = find_red_flags(ctx.user_texts) if floor_mode != "off" else []
+        # The first reply under enforce is always the fixed screen, so the model is not called for it. A text
+        # that matches the red-flag list still goes the full path, and every later turn is unchanged.
+        if triage_sufficiency_mode() == "enforce" and not history and not ctx.capped and not find_red_flags(ctx.user_texts):
+            screen = self._screen_from_code(ctx)
+            if screen is not None:
+                return screen
         if flags and floor_mode == "enforce":
             result = await self._floor_triage(flags, messages, lat, lng, user_turns, ctx)
         else:
@@ -496,6 +502,17 @@ class LLMAgent:
                 )
         if triage_sufficiency_mode() == "shadow":
             self._log_sufficiency_shadow(ctx, user_turns, result["turn_type"])
+        return result
+
+    def _screen_from_code(self, ctx: _TurnContext) -> dict | None:
+        """The grouped screen with the basics, built by code on the first message (no model call, no tokens)."""
+        required = required_items(None)
+        decision = decide(missing_items(required, {}), 0, self._max_followups, False)
+        if decision.action != "ask" or decision.next_item is None:
+            return None
+        ctx.trace.append("screen_from_code")
+        result = _followup(decision.next_item.question, ctx)
+        result["sufficiency"] = _sufficiency_debug(decision, None, True, ctx.trace)
         return result
 
     def _log_sufficiency_shadow(self, ctx: _TurnContext, user_turns: int, actual_action: str) -> None:
