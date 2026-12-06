@@ -71,6 +71,28 @@ class AnthropicPatientSimulator(PatientSimulatorPort):
 DEFAULT_GROQ_SIMULATOR_MODEL = "qwen/qwen3.8-27b"
 
 
+def _pinned_openai_client() -> BaseLLMClient:
+    """A patient on an OpenAI-compatible route (OmniRoute or OpenRouter), pinned to one host like the system model.
+
+    Needs EVAL_SIMULATOR_MODEL and EVAL_SIMULATOR_HOST_PIN ("<host tag>:<provider name>"); it must differ from OPENAI_MODEL.
+    """
+    from scripts.symptom_eval.pinned_client import HostPinnedOpenAIClient, host_required_in_reply
+
+    model = os.environ.get("EVAL_SIMULATOR_MODEL", "").strip()
+    if not model:
+        raise ValueError("EVAL_SIMULATOR_MODEL is required when EVAL_SIMULATOR_PROVIDER=openai")
+    if model == os.environ.get("OPENAI_MODEL", "").strip():
+        raise ValueError(f"The simulator and the system under test are the same model ({model}).")
+    pin = (os.environ.get("EVAL_SIMULATOR_HOST_PIN") or "").split(":")
+    if len(pin) != 2 or not all(p.strip() for p in pin):
+        raise ValueError("EVAL_SIMULATOR_HOST_PIN must look like '<host tag>:<provider name>'")
+    client = HostPinnedOpenAIClient(
+        pin[0].strip(), pin[1].strip(), require_host_in_reply=host_required_in_reply(os.environ.get("OPENAI_BASE_URL")),
+    )
+    client._model = model  # the base client reads the system model from env; the patient has its own
+    return client
+
+
 def simulator_from_env() -> "AnthropicPatientSimulator":
     """EVAL_SIMULATOR_PROVIDER: anthropic (default, claude-haiku-4-5), groq (EVAL_SIMULATOR_MODEL) or claude-cli (headless `claude -p`).
 
@@ -85,6 +107,8 @@ def simulator_from_env() -> "AnthropicPatientSimulator":
         if model == system_model:
             raise ValueError(f"The simulator and the system under test are the same model ({model}).")
         return AnthropicPatientSimulator(client=GroqClient(model=model))
+    if provider == "openai":
+        return AnthropicPatientSimulator(client=_pinned_openai_client())
     if provider == "claude-cli":
         return AnthropicPatientSimulator(client=ClaudeCliClient())
-    raise ValueError(f"EVAL_SIMULATOR_PROVIDER must be 'anthropic', 'groq' or 'claude-cli', got {provider!r}")
+    raise ValueError(f"EVAL_SIMULATOR_PROVIDER must be 'anthropic', 'groq', 'openai' or 'claude-cli', got {provider!r}")

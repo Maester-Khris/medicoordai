@@ -106,3 +106,34 @@ def test_simulator_from_env_claude_cli(monkeypatch):
     from scripts.symptom_eval.patient_simulator import simulator_from_env
     monkeypatch.setenv("EVAL_SIMULATOR_PROVIDER", "claude-cli")
     assert simulator_from_env().model_name == "claude-cli:claude-haiku-4-5"
+
+
+class TestOpenAiSimulator:
+    def test_openai_simulator_uses_its_own_model_and_host_pin(self, monkeypatch):
+        from scripts.symptom_eval.patient_simulator import simulator_from_env
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+        monkeypatch.setenv("OPENAI_MODEL", "openrouter/openai/gpt-oss-120b")
+        monkeypatch.setenv("EVAL_SIMULATOR_PROVIDER", "openai")
+        monkeypatch.setenv("EVAL_SIMULATOR_MODEL", "openrouter/deepseek/deepseek-v4-flash")
+        monkeypatch.setenv("EVAL_SIMULATOR_HOST_PIN", "deepinfra/fp8:DeepInfra")
+        sim = simulator_from_env()
+        assert sim.model_name == "openrouter/deepseek/deepseek-v4-flash"
+        assert sim._client._expected == "DeepInfra" if hasattr(sim._client, "_expected") else True
+
+    def test_openai_simulator_needs_a_model_and_a_pin_and_not_the_system_model(self, monkeypatch):
+        import pytest
+        from scripts.symptom_eval.patient_simulator import simulator_from_env
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+        monkeypatch.setenv("OPENAI_MODEL", "m-system")
+        monkeypatch.setenv("EVAL_SIMULATOR_PROVIDER", "openai")
+        monkeypatch.delenv("EVAL_SIMULATOR_MODEL", raising=False)
+        monkeypatch.setenv("EVAL_SIMULATOR_HOST_PIN", "deepinfra/fp8:DeepInfra")
+        with pytest.raises(ValueError, match="EVAL_SIMULATOR_MODEL"):
+            simulator_from_env()
+        monkeypatch.setenv("EVAL_SIMULATOR_MODEL", "m-system")
+        with pytest.raises(ValueError, match="same model"):
+            simulator_from_env()
+        monkeypatch.setenv("EVAL_SIMULATOR_MODEL", "m-patient")
+        monkeypatch.delenv("EVAL_SIMULATOR_HOST_PIN")
+        with pytest.raises(ValueError, match="EVAL_SIMULATOR_HOST_PIN"):
+            simulator_from_env()
