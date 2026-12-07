@@ -591,7 +591,7 @@ class LLMAgent:
             )
 
     async def _worded_probe(
-        self, messages: list[LLMMessage], resp: LLMResponse, decision: Decision, ctx: _TurnContext,
+        self, resp: LLMResponse, decision: Decision, ctx: _TurnContext,
     ) -> str | None:
         """When the probe is next and the model did not word it in its own reply, ask it once, with no tools,
         for just that question. The wording is validated like any other; None means the fixed question goes out."""
@@ -599,8 +599,14 @@ class LLMAgent:
         asking = ctx.report_args.get("asking") if isinstance(ctx.report_args, dict) else None
         if item is None or item.item_id != PROBE_ID or (asking == PROBE_ID and _probe_text_ok(resp.content)):
             return None
-        instruction = LLMMessage(role="system", content=PROBE_WORDING_INSTRUCTION)
-        extra = await self._chat(ctx, messages=[*messages, instruction], tools=None, temperature=0.2)
+        # A clean, tiny context: with the full agent prompt the model echoed the report_facts format instead.
+        said = "\n".join(f"- {t}" for t in ctx.user_texts)
+        extra = await self._chat(
+            ctx,
+            messages=[LLMMessage(role="system", content=PROBE_WORDING_INSTRUCTION),
+                      LLMMessage(role="user", content=f"What the patient has said so far:\n{said}")],
+            tools=None, temperature=0.2,
+        )
         return extra.content if _probe_text_ok(extra.content) else None
 
     def _sufficiency_followup(
@@ -842,7 +848,7 @@ class LLMAgent:
                 ctx.trace.append("forced_call")
                 return await self._run(messages, lat, lng, force=True, user_turns=user_turns, ctx=ctx, hard_force=True)
             if decision.action == "ask":
-                probe_text = await self._worded_probe(messages, resp, decision, ctx)
+                probe_text = await self._worded_probe(resp, decision, ctx)
                 return self._sufficiency_followup(resp.content, resp.tool_calls or [], known, decision, ctx, probe_text)
             ctx.trace.append("safe_failure_line")
             result = _followup(SAFE_FAILURE_LINE, ctx)  # a hard-forced call still returned no classification
