@@ -50,7 +50,7 @@ def test_prompt_asks_for_the_classification_in_the_same_reply_once_covered():
 def test_report_facts_schema_requires_three_fields():
     assert REPORT_FACTS.name == "report_facts"
     assert set(REPORT_FACTS.required) == {"complaint_code", "facts", "asking"}
-    assert set(REPORT_FACTS.parameters) == {"complaint_code", "facts", "asking"}
+    assert set(REPORT_FACTS.parameters) == {"complaint_code", "facts", "asking", "enough"}  # enough: the optional stop proposal
     facts = REPORT_FACTS.parameters["facts"]
     assert facts["type"] == "array"
     item = facts["items"]
