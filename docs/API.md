@@ -147,6 +147,11 @@ second per process. Past that, a request whose `severity` is `urgent` or `emerge
 routed; any other request is answered with `"estimated": true` on each route: `eta_minutes` and
 `distance_km` come from the straight-line distance and `geometry` is null.
 
+**Bus.** A `bus` request asks Geoapify for step types (`details=instruction_details`). Geoapify can
+answer a transit request with a walking-only route (HTTP 200, no transit step); that facility is
+returned as no route (nulls), the same as a failed call, so a walking time is never shown as a bus
+trip. A bus time has no departure time: the web app shows a routed bus time as "N min (typical)".
+
 Response 200:
 
 ```json
@@ -388,9 +393,14 @@ and `shared/types.ts`; the runtime is `backend/services/shared_tools.py`.
   `status` `confirmed` (a live or recorded route for exactly this origin), `estimated` (straight-line
   estimate, never below 1 minute) or `unknown` (`minutes` is null, never 0), plus `source`, `reason`
   and `attempts`. `bus` is estimated with reason `mode_unverified` until
-  `GEOAPIFY_TRANSIT_CONFIRMED_ENABLED` is on. The H3 cache is never read by the tools.
+  `GEOAPIFY_TRANSIT_CONFIRMED_ENABLED` is on. With the flag on, a `bus` time is `confirmed` only
+  when the route has at least one `Transit*` step; a walking-only route is `estimated` (straight-line,
+  never the walking minutes) with reason `no_transit_step`. Geoapify's HTTP 400 ("No path could be
+  found") gives reason `no_route` for every mode; other HTTP errors stay `provider_error`. The H3
+  cache is never read by the tools.
 - Display rule: show an estimate as "about N min (estimate)", never as a routed time; show nothing
-  numeric for `unknown`. Priority comes from the server held triage state, never from a tool argument.
+  numeric for `unknown`. A confirmed `bus` time reads "about N min (typical)" (no departure time);
+  "typical" is never used for car, bike or walk, and "live" is never used for transit. Priority comes from the server held triage state, never from a tool argument.
 - Each run has its own call cap, route cap, deadline and retry budget. Routes retry once on 429, 5xx
   and transport errors. Traces and logs hold no coordinates, distances or minutes.
 
