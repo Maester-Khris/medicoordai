@@ -45,10 +45,10 @@ def _enforce(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("TRIAGE_MAX_FOLLOWUPS", raising=False)
 
 
-def _trace(content: str | None, asking: str, facts: list[dict] | None = None) -> list[str]:
+def _trace(content: str | None, asking: str, facts: list[dict] | None = None, history: list[dict] | None = None) -> list[str]:
     report = _call("report_facts", {"complaint_code": "", "facts": BASICS if facts is None else facts, "asking": asking})
     response = LLMResponse(content=content, tool_calls=[report], finish_reason="tool_calls", model="fake", usage={})
-    result = asyncio.run(LLMAgent(client=_Scripted(response)).respond(PATIENT_2, TURN_2))
+    result = asyncio.run(LLMAgent(client=_Scripted(response)).respond(PATIENT_2, TURN_2 if history is None else history))
     assert result["turn_type"] == "followup"
     return result["sufficiency"]["trace"]
 
@@ -77,4 +77,6 @@ def test_a_claimed_but_unusable_wording_is_recorded_as_rejected(content: str) ->
 
 
 def test_a_followup_that_is_not_the_probe_records_no_probe_word() -> None:
-    assert _probe_words(_trace(GOOD, "m:probe", facts=[])) == []  # the screen and basics are still open
+    # the last assistant message is not the screen, so nothing is auto-declined and the screen is still the next item
+    other = [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "ok"}]
+    assert _probe_words(_trace(GOOD, "m:probe", facts=[], history=other)) == []
