@@ -124,8 +124,7 @@ async def _fetch_route(
         try:
             response = await client.get(routing_url(), params=params)
             response.raise_for_status()
-            # Keep /routes response keys unchanged here; a later change handles /routes.
-            parsed = parse_route(response.json())
+            parsed = parse_route(response.json(), mode=mode)
         except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError) as exc:
             timing.outcome = "timeout" if isinstance(exc, httpx.TimeoutException) else "error"
             status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
@@ -134,6 +133,13 @@ async def _fetch_route(
         if parsed is None:
             timing.outcome = "no_route"
             _log_failure(mode, facility, "NoRoute")
+            return None
+        # A 200 under mode=transit can be a walking-only route: never show it as a bus trip.
+        # transit_step is internal and never leaves this module (RoutesResponse keeps its keys).
+        if parsed.pop("transit_step", True) is not True:
+            timing.outcome = "no_route"
+            _log_failure(mode, facility, "NoTransitStep")
+            return None
         return parsed
 
 
