@@ -363,7 +363,9 @@ export function TriageCard({ triage, onModeChange, onSelectFacility }: TriageCar
                 </span>
                 <div className="flex items-center gap-2 flex-none ml-2">
                   <span style={{ color: "#7AA0B0", fontFamily: "var(--font-mono)", fontSize: 10 }}>
-                    {route ? `${route.estimated ? "~" : ""}${route.etaMinutes} min` : `~${facility.distanceKm} km`}
+                    {route
+                      ? `${route.estimated ? "~" : ""}${route.etaMinutes} min${triage.travelMode === "bus" && !route.estimated ? " (typical)" : ""}`
+                      : `~${facility.distanceKm} km`}
                   </span>
                   <span
                     style={{

@@ -307,7 +307,7 @@ export const MapPanel = memo(function MapPanel({ facilities, facilitiesLoading, 
       <MapContainer center={lookupAnchor ? [lookupAnchor.lat, lookupAnchor.lng] : cnTowerPos} zoom={12} scrollWheelZoom={false} zoomControl={!isMobile} className="h-full w-full z-0">
         <MapProvider activeTriage={activeTriage} recommendedId={recommendedId} isMobile={isMobile}>
           <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a> | Powered by <a href="https://www.geoapify.com/">Geoapify</a>'
             url={cartoTileUrl('rastertiles/voyager')}
             tileSize={512}
             zoomOffset={-1}

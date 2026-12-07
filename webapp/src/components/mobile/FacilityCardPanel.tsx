@@ -203,7 +203,7 @@ export function FacilityCardPanel({ triage, onGetDirections, onModeChange, feedb
                       className="font-mono text-[12px] font-bold"
                       style={{ color: etaColor }}
                     >
-                      {nearbyRoute.etaMinutes} MIN
+                      {nearbyRoute.etaMinutes} MIN{triage.travelMode === 'bus' && !nearbyRoute.estimated ? ' (TYPICAL)' : ''}
                     </span>
                   )}
                 </div>
