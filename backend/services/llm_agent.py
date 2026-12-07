@@ -661,6 +661,14 @@ class LLMAgent:
         asking = ctx.report_args.get("asking") if isinstance(ctx.report_args, dict) else None
         if isinstance(asking, str) and asking in known:
             logger.warning("sufficiency_reask_blocked", extra={"asking": asking})
+        # What the model named is recorded so a run shows whether it chose an item (ids only, never patient text).
+        if isinstance(asking, str) and asking:
+            if asking in known:
+                ctx.trace.append("model_item_rejected:answered")
+            elif asking in {i.item_id for i in decision.missing}:
+                ctx.trace.append(f"model_chose_item:{asking}")
+            else:
+                ctx.trace.append("model_item_rejected:not_open")
         # The grouped screen always goes out in its fixed neutral words, never the model's version of it.
         keep = bool(text) and item is not None and item.source == "complaint" and asking == item.item_id
         if keep and item is not None and item.item_id == PROBE_ID and not _probe_text_ok(text):
