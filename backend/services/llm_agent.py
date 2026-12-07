@@ -603,6 +603,16 @@ class LLMAgent:
         keep = bool(text) and item is not None and item.source == "complaint" and asking == item.item_id
         if keep and item is not None and item.item_id == PROBE_ID and not _probe_text_ok(text):
             keep = False  # the fixed probe question goes out instead of an unusable wording
+        if item is not None and item.item_id == PROBE_ID:
+            # Record why a fallback probe went out so eval runs distinguish unclaimed, blank, and rejected wording.
+            if asking != PROBE_ID:
+                ctx.trace.append("probe_not_claimed")
+            elif not (text or "").strip():
+                ctx.trace.append("probe_text_empty")
+            elif not _probe_text_ok(text):
+                ctx.trace.append("probe_text_rejected")
+            else:
+                ctx.trace.append("probe_text_used")
         question = None
         if keep:
             text, question, _ = _slot_turn(text, tool_calls) if slot_buttons_enabled() else (text, None, None)
