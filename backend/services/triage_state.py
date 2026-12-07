@@ -289,3 +289,25 @@ def state_line(known: KnownFacts, required: Sequence[RequiredItem]) -> str:
             continue
         groups[state_of(item.item_id)].append(item.item_id)
     return "; ".join(f"{name}: {' '.join(ids) if ids else '-'}" for name, ids in groups.items())
+
+
+@dataclass(frozen=True)
+class StopVerdict:
+    accepted: bool
+    reason: str
+
+
+def stop_gate(known: KnownFacts, required: Sequence[RequiredItem], capped: bool) -> StopVerdict:
+    """Whether a proposed stop may stand.
+
+    The probe never blocks: the model may judge it unnecessary. Only code decides acceptance, because the model's
+    own sense of "enough" must not skip the safety screen or the basics.
+    """
+    if capped:
+        return StopVerdict(True, "cap")
+    others = [i for i in required if i.item_id != PROBE_ID]
+    if any(i.source == "universal" and i.item_id not in known for i in others):
+        return StopVerdict(False, "screen_open")
+    if any(i.item_id not in known for i in others):
+        return StopVerdict(False, "basics_open")
+    return StopVerdict(True, "accepted")

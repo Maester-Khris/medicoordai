@@ -56,6 +56,7 @@ REPORT_FACTS = ToolDefinition(
             },
         },
         "asking": {"type": "string", "enum": [*CHECKLIST_IDS, ""], "description": "Asked id."},
+        "enough": {"type": "boolean", "description": "True if nothing more is needed."},
     },
     required=["complaint_code", "facts", "asking"],
 )

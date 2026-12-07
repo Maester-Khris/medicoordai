@@ -69,6 +69,7 @@ from services.triage_state import (
     missing_items,
     required_items,
     state_line,
+    stop_gate,
     unconfirmed_items,
     unconfirmed_note,
     verify_facts,
@@ -294,6 +295,7 @@ class _TurnContext:
     probe_asked: bool = False  # the screen went out, then the probe: the reply just arrived is its answer
     prior_facts: list[dict] = field(default_factory=list)
     state_message: LLMMessage | None = None  # the one checklist-state message of this turn, re-sent with every call
+    stop_accepted: bool = False  # the model proposed a stop and the gate accepted it
     trace: list[str] = field(default_factory=list)  # what happened this turn, in order (ids and words only)
 
 
@@ -309,6 +311,25 @@ def _parse_report_args(tool_calls: list[dict]) -> dict | None:
             return None
         return parsed if isinstance(parsed, dict) else None
     return None
+
+
+def _proposed_stop(report_args: dict | None, tool_calls: list[dict]) -> bool:
+    """Whether the model proposes to stop asking. Its explicit `enough` wins either way; without one, a triage call
+    that says the information is sufficient counts. Model output is untrusted, so any parse problem means no."""
+    try:
+        if isinstance(report_args, dict):
+            if report_args.get("enough") is True:
+                return True
+            if report_args.get("enough") is False:
+                return False
+        for call in tool_calls:
+            if isinstance(call, dict) and call.get("name") == TRIAGE_RESPONSE.name:
+                args = json.loads(call["arguments"])
+                if isinstance(args, dict) and args.get("information_sufficient") is True:
+                    return True
+    except Exception:
+        return False
+    return False
 
 
 def _sufficiency_view(
@@ -808,7 +829,7 @@ class LLMAgent:
         if sufficiency_on and any(c.get("name") == REPORT_FACTS.name for c in resp.tool_calls or []):
             ctx.report_args = _parse_report_args(resp.tool_calls)  # a retry without one keeps the earlier report
             ctx.trace.append("report_facts")
-        known, _, decision = (
+        known, required, decision = (
             _sufficiency_view(ctx.report_args, ctx.user_texts, user_turns,
                               max_followups=self._max_followups, token_capped=ctx.capped,
                               screen_asked=ctx.screen_asked, probe_asked=ctx.probe_asked,
@@ -817,6 +838,21 @@ class LLMAgent:
         )
         # With the flag off report_facts is not offered, so a stray call stays an unexpected tool call.
         tool_calls = [c for c in (resp.tool_calls or []) if not (sufficiency_on and c.get("name") == REPORT_FACTS.name)]
+        if decision is not None and decision.action == "ask":
+            # Code, not the model, accepts a stop: the model may judge the optional probe unnecessary, but only
+            # the gate decides whether the screen and basics allow ending.
+            proposed = _proposed_stop(ctx.report_args, tool_calls)
+            verdict = stop_gate(known, required, ctx.capped)
+            if proposed:
+                ctx.trace.append("model_proposed_stop")
+                if verdict.accepted:
+                    ctx.trace.append("stop_accepted")
+                    ctx.stop_accepted = True
+                    decision = Decision("classify", None, decision.missing)
+                else:
+                    ctx.trace.append(f"stop_rejected:{verdict.reason}")
+            elif verdict.accepted:
+                ctx.trace.append("model_continued")
         if tool_calls:
             for tool_call in tool_calls:
                 if tool_call["name"] == TRIAGE_RESPONSE.name:
@@ -935,7 +971,8 @@ class LLMAgent:
             )
             unconfirmed = unconfirmed_items(gap_required, gap_known)
             # Only when no question is left to ask (the cap, or every item answered or declined).
-            floored = apply_cap_floor(severity, unconfirmed) if gap_decision.action != "ask" else severity
+            # An accepted stop leaves the optional probe unconfirmed, and the floor is the rule for unconfirmed items.
+            floored = apply_cap_floor(severity, unconfirmed) if gap_decision.action != "ask" or ctx.stop_accepted else severity
             if floored != severity:
                 logger.warning("sufficiency_cap_floor", extra={"from_severity": severity, "to_severity": floored})
                 severity, reasoning, raised_for_gaps = floored, f"{reasoning}; safety items unconfirmed", True
