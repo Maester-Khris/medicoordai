@@ -265,3 +265,27 @@ def apply_cap_floor(severity: str, unconfirmed: Sequence[RequiredItem]) -> str:
         return "moderate"
     life_threat = any(i.source == "universal" or i.ctas_level == 1 for i in unconfirmed)
     return "urgent" if severity == "moderate" and life_threat else severity
+
+
+def state_line(known: KnownFacts, required: Sequence[RequiredItem]) -> str:
+    """One compact line of item ids by state: done, open and declined.
+
+    It is model input, so it carries ids only and never a quote or any patient text. The eight universal items
+    show as the single screen id while they share one state, and split into their own ids when they differ.
+    """
+    def state_of(item_id: str) -> str:
+        fact = known.get(item_id)
+        return "open" if fact is None else ("done" if fact.status == "answered" else "declined")
+
+    universal_states = {state_of(i.item_id) for i in required if i.source == "universal"}
+    merge_screen = len(universal_states) == 1
+    groups: dict[str, list[str]] = {"done": [], "open": [], "declined": []}
+    screen_placed = False
+    for item in required:
+        if item.source == "universal" and merge_screen:
+            if not screen_placed:
+                groups[next(iter(universal_states))].append(SCREEN_ID)
+                screen_placed = True
+            continue
+        groups[state_of(item.item_id)].append(item.item_id)
+    return "; ".join(f"{name}: {' '.join(ids) if ids else '-'}" for name, ids in groups.items())

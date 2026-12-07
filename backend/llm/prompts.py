@@ -113,9 +113,12 @@ _SUFFICIENCY_TEMPLATE = (
     "({sign_ids}) instead.\n"
     "Also report b:who, b:duration, b:severity (who and how old, how long and trend, how bad) whenever the "
     "patient's own words already answer them, with the verbatim quote; the system asks only for the rest.\n"
-    "{probe_id}: once the screen and basics are covered, write ONE plain question (one question mark, no condition "
-    "names, no advice) about what would make this patient's problem more serious, as your reply, with asking "
-    "{probe_id}. Report it answered with their verbatim reply, or declined.\n"
+    "{probe_id} is an optional plain question you word yourself (one question mark, no condition names, no advice) "
+    "about what would make this patient's problem more serious; to ask it put it in your reply with asking "
+    "{probe_id}, and report it answered with their verbatim reply, or declined.\n"
+    "A final system message \"Checklist state:\" lists done, open, declined ids; you decide which open item to ask "
+    "next and name it in asking, or call triage_response when the information is sufficient and nothing "
+    "life-threatening is open.\n"
     "When every item is covered, call triage_response in the same reply as report_facts.\n"
 )
 _SUFFICIENCY_BLOCK = _SUFFICIENCY_TEMPLATE.format(

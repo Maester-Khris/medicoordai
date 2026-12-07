@@ -68,6 +68,7 @@ from services.triage_state import (
     merge_reported,
     missing_items,
     required_items,
+    state_line,
     unconfirmed_items,
     unconfirmed_note,
     verify_facts,
@@ -292,6 +293,7 @@ class _TurnContext:
     screen_asked: bool = False  # the last assistant message was the grouped screen, so a reply to it just arrived
     probe_asked: bool = False  # the screen went out, then the probe: the reply just arrived is its answer
     prior_facts: list[dict] = field(default_factory=list)
+    state_message: LLMMessage | None = None  # the one checklist-state message of this turn, re-sent with every call
     trace: list[str] = field(default_factory=list)  # what happened this turn, in order (ids and words only)
 
 
@@ -526,6 +528,20 @@ class LLMAgent:
         if flags and floor_mode == "enforce":
             result = await self._floor_triage(flags, messages, lat, lng, user_turns, ctx)
         else:
+            # Only once the screen has gone out: before that every item is open and code asks the screen itself.
+            if triage_sufficiency_mode() == "enforce" and history and ctx.screen_asked:
+                # Built from the ledger alone, without the auto-decline helpers: a code-recorded decline shown here
+                # would make the model stop reporting the screen. Added here, not in _run, so a retry re-sends the
+                # same single message.
+                known = verify_facts(
+                    {"facts": ctx.prior_facts},
+                    ctx.user_texts,
+                    regex_categories=[f.category for f in find_red_flags(ctx.user_texts)],
+                )
+                ctx.state_message = LLMMessage(
+                    role="system", content="Checklist state: " + state_line(known, required_items(None))
+                )
+                messages = [*messages, ctx.state_message]
             result = await self._run(
                 messages, lat, lng,
                 force=force_classify,
@@ -607,7 +623,8 @@ class LLMAgent:
         extra = await self._chat(
             ctx,
             messages=[LLMMessage(role="system", content=PROBE_WORDING_INSTRUCTION),
-                      LLMMessage(role="user", content=f"What the patient has said so far:\n{said}")],
+                      LLMMessage(role="user", content=f"What the patient has said so far:\n{said}"),
+                      *([ctx.state_message] if ctx.state_message else [])],
             tools=None, temperature=0.2,
         )
         return extra.content if _probe_text_ok(extra.content) else None
