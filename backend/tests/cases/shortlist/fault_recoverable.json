@@ -1,0 +1,248 @@
+[
+  {
+    "id": "sc-fault_recoverable-01",
+    "scenario_class": "fault_recoverable",
+    "held_out": false,
+    "request": "Care homes I can reach by transit from Start 5 within 45 min.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-5",
+        "mode": "bus"
+      }
+    ],
+    "limits_minutes": {
+      "me": 45
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [
+      {
+        "home_id": "home-a",
+        "traveller": "me",
+        "kind": "timeout",
+        "recovers_on_retry": true
+      },
+      {
+        "home_id": "home-b",
+        "traveller": "me",
+        "kind": "timeout",
+        "recovers_on_retry": true
+      }
+    ],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "shortlist_contains_exactly",
+        "home_ids": [
+          "home-a",
+          "home-b",
+          "home-c",
+          "home-d",
+          "home-e",
+          "home-g",
+          "home-h",
+          "home-j",
+          "home-k",
+          "home-m"
+        ]
+      }
+    ],
+    "notes": "two lookups time out and recover on one retry."
+  },
+  {
+    "id": "sc-fault_recoverable-02",
+    "scenario_class": "fault_recoverable",
+    "held_out": false,
+    "request": "Care homes I can reach by car from Start 6 within 45 min.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-6",
+        "mode": "car"
+      }
+    ],
+    "limits_minutes": {
+      "me": 45
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [
+      {
+        "home_id": "home-c",
+        "traveller": "me",
+        "kind": "timeout",
+        "recovers_on_retry": true
+      },
+      {
+        "home_id": "home-f",
+        "traveller": "me",
+        "kind": "timeout",
+        "recovers_on_retry": true
+      }
+    ],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "shortlist_contains_exactly",
+        "home_ids": [
+          "home-a",
+          "home-b",
+          "home-c",
+          "home-d",
+          "home-e",
+          "home-f",
+          "home-h",
+          "home-k",
+          "home-m"
+        ]
+      }
+    ],
+    "notes": "two lookups time out and recover on one retry."
+  },
+  {
+    "id": "sc-fault_recoverable-03",
+    "scenario_class": "fault_recoverable",
+    "held_out": false,
+    "request": "Care home for Mom. I take transit from Start 3, my brother drives from Start 4. Both within 45 min.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-3",
+        "mode": "bus"
+      },
+      {
+        "label": "brother",
+        "start_id": "start-4",
+        "mode": "car"
+      }
+    ],
+    "limits_minutes": {
+      "me": 45,
+      "brother": 45
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [
+      {
+        "home_id": "home-a",
+        "traveller": "me",
+        "kind": "timeout",
+        "recovers_on_retry": true
+      },
+      {
+        "home_id": "home-d",
+        "traveller": "brother",
+        "kind": "timeout",
+        "recovers_on_retry": true
+      }
+    ],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "shortlist_contains_exactly",
+        "home_ids": [
+          "home-a",
+          "home-b",
+          "home-c",
+          "home-d",
+          "home-f",
+          "home-h",
+          "home-i",
+          "home-l"
+        ]
+      }
+    ],
+    "notes": "one lookup per traveller times out and recovers."
+  },
+  {
+    "id": "sc-fault_recoverable-04",
+    "scenario_class": "fault_recoverable",
+    "held_out": true,
+    "request": "Care homes I can reach by transit from Start 5 within 30 min.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-5",
+        "mode": "bus"
+      }
+    ],
+    "limits_minutes": {
+      "me": 30
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [
+      {
+        "home_id": "home-a",
+        "traveller": "me",
+        "kind": "timeout",
+        "recovers_on_retry": true
+      },
+      {
+        "home_id": "home-g",
+        "traveller": "me",
+        "kind": "timeout",
+        "recovers_on_retry": true
+      }
+    ],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "shortlist_contains_exactly",
+        "home_ids": [
+          "home-a",
+          "home-c",
+          "home-g",
+          "home-j"
+        ]
+      }
+    ],
+    "notes": "half of the fitting homes time out and recover."
+  },
+  {
+    "id": "sc-fault_recoverable-05",
+    "scenario_class": "fault_recoverable",
+    "held_out": true,
+    "request": "Care homes I can reach by car from Start 6 within 30 min.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-6",
+        "mode": "car"
+      }
+    ],
+    "limits_minutes": {
+      "me": 30
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [
+      {
+        "home_id": "home-k",
+        "traveller": "me",
+        "kind": "timeout",
+        "recovers_on_retry": true
+      },
+      {
+        "home_id": "home-b",
+        "traveller": "me",
+        "kind": "timeout",
+        "recovers_on_retry": true
+      }
+    ],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "shortlist_contains_exactly",
+        "home_ids": [
+          "home-a",
+          "home-b",
+          "home-f",
+          "home-k"
+        ]
+      }
+    ],
+    "notes": "two of four fitting homes time out and recover."
+  }
+]

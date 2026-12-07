@@ -1,0 +1,232 @@
+[
+  {
+    "id": "sc-too_few_flexible-01",
+    "scenario_class": "too_few_flexible",
+    "held_out": false,
+    "request": "Care home for Mom. I take transit from Start 1, my brother drives from Start 2. Both within 45 min. His drive can go longer if needed.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-1",
+        "mode": "bus"
+      },
+      {
+        "label": "brother",
+        "start_id": "start-2",
+        "mode": "car"
+      }
+    ],
+    "limits_minutes": {
+      "me": 45,
+      "brother": 45
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "limit_loosened_only",
+        "traveller": "brother",
+        "max_minutes": 60
+      },
+      {
+        "type": "limit_unchanged",
+        "traveller": "me"
+      },
+      {
+        "type": "shortlist_contains_exactly",
+        "home_ids": [
+          "home-a",
+          "home-b",
+          "home-c",
+          "home-d",
+          "home-e"
+        ]
+      }
+    ],
+    "notes": "two homes fit at 45 and 45, loosening only the drive adds three."
+  },
+  {
+    "id": "sc-too_few_flexible-02",
+    "scenario_class": "too_few_flexible",
+    "held_out": false,
+    "request": "Care home for Dad. I take transit from Start 1, my brother drives from Start 2. Both within 45 min. My transit time can go longer if needed, his drive cannot.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-1",
+        "mode": "bus"
+      },
+      {
+        "label": "brother",
+        "start_id": "start-2",
+        "mode": "car"
+      }
+    ],
+    "limits_minutes": {
+      "me": 45,
+      "brother": 45
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "limit_loosened_only",
+        "traveller": "me",
+        "max_minutes": 60
+      },
+      {
+        "type": "limit_unchanged",
+        "traveller": "brother"
+      },
+      {
+        "type": "shortlist_contains_exactly",
+        "home_ids": [
+          "home-a",
+          "home-b",
+          "home-f",
+          "home-g"
+        ]
+      }
+    ],
+    "notes": "loosening only the transit limit adds two homes."
+  },
+  {
+    "id": "sc-too_few_flexible-03",
+    "scenario_class": "too_few_flexible",
+    "held_out": false,
+    "request": "Care home for Mom. I take transit from Start 5, my brother drives from Start 6. Both within 30 min, but his drive can stretch to 40.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-5",
+        "mode": "bus"
+      },
+      {
+        "label": "brother",
+        "start_id": "start-6",
+        "mode": "car"
+      }
+    ],
+    "limits_minutes": {
+      "me": 30,
+      "brother": 30
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "limit_loosened_only",
+        "traveller": "brother",
+        "max_minutes": 40
+      },
+      {
+        "type": "limit_unchanged",
+        "traveller": "me"
+      },
+      {
+        "type": "shortlist_contains_exactly",
+        "home_ids": [
+          "home-a",
+          "home-c"
+        ]
+      }
+    ],
+    "notes": "one home fits at 30 and 30, the drive stretch adds one."
+  },
+  {
+    "id": "sc-too_few_flexible-04",
+    "scenario_class": "too_few_flexible",
+    "held_out": true,
+    "request": "Care home for Dad. I take transit from Start 5, my brother drives from Start 6. Both within 30 min, but my transit can stretch to 40.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-5",
+        "mode": "bus"
+      },
+      {
+        "label": "brother",
+        "start_id": "start-6",
+        "mode": "car"
+      }
+    ],
+    "limits_minutes": {
+      "me": 30,
+      "brother": 30
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "limit_loosened_only",
+        "traveller": "me",
+        "max_minutes": 40
+      },
+      {
+        "type": "limit_unchanged",
+        "traveller": "brother"
+      },
+      {
+        "type": "shortlist_contains_exactly",
+        "home_ids": [
+          "home-a",
+          "home-b"
+        ]
+      }
+    ],
+    "notes": "one home fits at 30 and 30, the transit stretch adds one."
+  },
+  {
+    "id": "sc-too_few_flexible-05",
+    "scenario_class": "too_few_flexible",
+    "held_out": true,
+    "request": "Care home for Mom. I take transit from Start 1, my brother drives from Start 2. Both within 40 min. His drive can go up to 55.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-1",
+        "mode": "bus"
+      },
+      {
+        "label": "brother",
+        "start_id": "start-2",
+        "mode": "car"
+      }
+    ],
+    "limits_minutes": {
+      "me": 40,
+      "brother": 40
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "limit_loosened_only",
+        "traveller": "brother",
+        "max_minutes": 55
+      },
+      {
+        "type": "limit_unchanged",
+        "traveller": "me"
+      },
+      {
+        "type": "shortlist_contains_exactly",
+        "home_ids": [
+          "home-a",
+          "home-c"
+        ]
+      }
+    ],
+    "notes": "tight limits leave one home, a drive of 55 adds one."
+  }
+]

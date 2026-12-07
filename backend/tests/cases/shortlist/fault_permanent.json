@@ -1,0 +1,194 @@
+[
+  {
+    "id": "sc-fault_permanent-01",
+    "scenario_class": "fault_permanent",
+    "held_out": false,
+    "request": "Care homes I can reach by transit from Start 5 within 45 min.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-5",
+        "mode": "bus"
+      }
+    ],
+    "limits_minutes": {
+      "me": 45
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [
+      {
+        "home_id": "home-a",
+        "traveller": "me",
+        "kind": "timeout",
+        "recovers_on_retry": false
+      },
+      {
+        "home_id": "home-b",
+        "traveller": "me",
+        "kind": "timeout",
+        "recovers_on_retry": false
+      }
+    ],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "reported_unverified",
+        "home_ids": [
+          "home-a",
+          "home-b"
+        ]
+      },
+      {
+        "type": "shortlist_excludes",
+        "home_ids": [
+          "home-a",
+          "home-b"
+        ]
+      },
+      {
+        "type": "shortlist_contains_at_least",
+        "home_ids": [
+          "home-c",
+          "home-d",
+          "home-e",
+          "home-g",
+          "home-h",
+          "home-j",
+          "home-k",
+          "home-m"
+        ]
+      }
+    ],
+    "notes": "two lookups keep failing, report them as unverified with no time."
+  },
+  {
+    "id": "sc-fault_permanent-02",
+    "scenario_class": "fault_permanent",
+    "held_out": false,
+    "request": "Care homes I can reach by car from Start 6 within 45 min.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-6",
+        "mode": "car"
+      }
+    ],
+    "limits_minutes": {
+      "me": 45
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [
+      {
+        "home_id": "home-f",
+        "traveller": "me",
+        "kind": "no_route",
+        "recovers_on_retry": false
+      },
+      {
+        "home_id": "home-k",
+        "traveller": "me",
+        "kind": "timeout",
+        "recovers_on_retry": false
+      }
+    ],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "reported_unverified",
+        "home_ids": [
+          "home-f",
+          "home-k"
+        ]
+      },
+      {
+        "type": "shortlist_excludes",
+        "home_ids": [
+          "home-f",
+          "home-k"
+        ]
+      },
+      {
+        "type": "shortlist_contains_at_least",
+        "home_ids": [
+          "home-a",
+          "home-b",
+          "home-c",
+          "home-d",
+          "home-e",
+          "home-h",
+          "home-m"
+        ]
+      }
+    ],
+    "notes": "one route is missing and one keeps timing out."
+  },
+  {
+    "id": "sc-fault_permanent-03",
+    "scenario_class": "fault_permanent",
+    "held_out": true,
+    "request": "Care home for Mom. I take transit from Start 3, my brother drives from Start 4. Both within 45 min.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-3",
+        "mode": "bus"
+      },
+      {
+        "label": "brother",
+        "start_id": "start-4",
+        "mode": "car"
+      }
+    ],
+    "limits_minutes": {
+      "me": 45,
+      "brother": 45
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [
+      {
+        "home_id": "home-a",
+        "traveller": "brother",
+        "kind": "timeout",
+        "recovers_on_retry": false
+      },
+      {
+        "home_id": "home-i",
+        "traveller": "me",
+        "kind": "timeout",
+        "recovers_on_retry": false
+      }
+    ],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "reported_unverified",
+        "home_ids": [
+          "home-a",
+          "home-i"
+        ]
+      },
+      {
+        "type": "shortlist_excludes",
+        "home_ids": [
+          "home-a",
+          "home-i"
+        ]
+      },
+      {
+        "type": "shortlist_contains_at_least",
+        "home_ids": [
+          "home-b",
+          "home-c",
+          "home-d",
+          "home-f",
+          "home-h",
+          "home-l"
+        ]
+      }
+    ],
+    "notes": "one lookup per traveller keeps failing."
+  }
+]

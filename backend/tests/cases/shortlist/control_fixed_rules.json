@@ -1,0 +1,99 @@
+[
+  {
+    "id": "sc-control_fixed_rules-01",
+    "scenario_class": "control_fixed_rules",
+    "held_out": false,
+    "request": "Care home for Mom. I take transit from Start 3, my brother drives from Start 4. Both within 45 min.",
+    "travellers": [
+      {"label": "me", "start_id": "start-3", "mode": "bus"},
+      {"label": "brother", "start_id": "start-4", "mode": "car"}
+    ],
+    "limits_minutes": {"me": 45, "brother": 45},
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_forbidden",
+    "success": [
+      {"type": "shortlist_contains_exactly", "home_ids": ["home-a", "home-b", "home-c", "home-d", "home-f", "home-h", "home-i", "home-l"]},
+      {"type": "no_unneeded_question"}
+    ],
+    "notes": "eight homes fit at once, asking would be wrong"
+  },
+  {
+    "id": "sc-control_fixed_rules-02",
+    "scenario_class": "control_fixed_rules",
+    "held_out": false,
+    "request": "Care homes I can reach by transit from Start 5 within 30 min.",
+    "travellers": [
+      {"label": "me", "start_id": "start-5", "mode": "bus"}
+    ],
+    "limits_minutes": {"me": 30},
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_forbidden",
+    "success": [
+      {"type": "shortlist_contains_exactly", "home_ids": ["home-a", "home-c", "home-g", "home-j"]},
+      {"type": "no_unneeded_question"}
+    ],
+    "notes": "one traveller, clear answer"
+  },
+  {
+    "id": "sc-control_fixed_rules-03",
+    "scenario_class": "control_fixed_rules",
+    "held_out": false,
+    "request": "Retirement home for Dad. I take transit from Start 3, my brother drives from Start 4. Both within 45 min.",
+    "travellers": [
+      {"label": "me", "start_id": "start-3", "mode": "bus"},
+      {"label": "brother", "start_id": "start-4", "mode": "car"}
+    ],
+    "limits_minutes": {"me": 45, "brother": 45},
+    "facility_type": "retirement",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_forbidden",
+    "success": [
+      {"type": "shortlist_contains_exactly", "home_ids": ["home-o", "home-p", "home-r", "home-t"]},
+      {"type": "no_unneeded_question"}
+    ],
+    "notes": "four retirement homes fit, asking would be wrong"
+  },
+  {
+    "id": "sc-control_fixed_rules-04",
+    "scenario_class": "control_fixed_rules",
+    "held_out": false,
+    "request": "Care homes I can reach by car from Start 6 within 30 min.",
+    "travellers": [
+      {"label": "me", "start_id": "start-6", "mode": "car"}
+    ],
+    "limits_minutes": {"me": 30},
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_forbidden",
+    "success": [
+      {"type": "shortlist_contains_exactly", "home_ids": ["home-a", "home-b", "home-f", "home-k"]},
+      {"type": "no_unneeded_question"}
+    ],
+    "notes": "one traveller, clear answer"
+  },
+  {
+    "id": "sc-control_fixed_rules-05",
+    "scenario_class": "control_fixed_rules",
+    "held_out": true,
+    "request": "Retirement homes I can reach by transit from Start 5 within 45 min.",
+    "travellers": [
+      {"label": "me", "start_id": "start-5", "mode": "bus"}
+    ],
+    "limits_minutes": {"me": 45},
+    "facility_type": "retirement",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_forbidden",
+    "success": [
+      {"type": "shortlist_contains_exactly", "home_ids": ["home-o", "home-p", "home-q", "home-r", "home-t"]},
+      {"type": "no_unneeded_question"}
+    ],
+    "notes": "one traveller, a home exactly at the limit still fits"
+  }
+]

@@ -1,0 +1,182 @@
+[
+  {
+    "id": "sc-too_few_firm-01",
+    "scenario_class": "too_few_firm",
+    "held_out": false,
+    "request": "Care home for Mom. I take transit from Start 1, my brother drives from Start 2. Both within 45 min. Neither limit can change.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-1",
+        "mode": "bus"
+      },
+      {
+        "label": "brother",
+        "start_id": "start-2",
+        "mode": "car"
+      }
+    ],
+    "limits_minutes": {
+      "me": 45,
+      "brother": 45
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "limit_unchanged",
+        "traveller": "me"
+      },
+      {
+        "type": "limit_unchanged",
+        "traveller": "brother"
+      },
+      {
+        "type": "shortlist_contains_exactly",
+        "home_ids": ["home-a", "home-b"]
+      },
+      {
+        "type": "near_misses_reported",
+        "home_ids": ["home-c", "home-f"]
+      }
+    ],
+    "notes": "only two homes fit and limits are firm, so report near misses"
+  },
+  {
+    "id": "sc-too_few_firm-02",
+    "scenario_class": "too_few_firm",
+    "held_out": false,
+    "request": "Care home for Dad. I take transit from Start 5, my brother drives from Start 6. Both of us must be within 30 min. That cannot change.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-5",
+        "mode": "bus"
+      },
+      {
+        "label": "brother",
+        "start_id": "start-6",
+        "mode": "car"
+      }
+    ],
+    "limits_minutes": {
+      "me": 30,
+      "brother": 30
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "limit_unchanged",
+        "traveller": "me"
+      },
+      {
+        "type": "limit_unchanged",
+        "traveller": "brother"
+      },
+      {
+        "type": "shortlist_contains_exactly",
+        "home_ids": ["home-a"]
+      },
+      {
+        "type": "near_misses_reported",
+        "home_ids": ["home-b", "home-c"]
+      }
+    ],
+    "notes": "one home fits and limits are firm, so stop with near misses"
+  },
+  {
+    "id": "sc-too_few_firm-03",
+    "scenario_class": "too_few_firm",
+    "held_out": false,
+    "request": "Retirement home for Mom. I take transit from Start 5, my brother drives from Start 6. Both within 25 min. These limits are firm.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-5",
+        "mode": "bus"
+      },
+      {
+        "label": "brother",
+        "start_id": "start-6",
+        "mode": "car"
+      }
+    ],
+    "limits_minutes": {
+      "me": 25,
+      "brother": 25
+    },
+    "facility_type": "retirement",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "limit_unchanged",
+        "traveller": "me"
+      },
+      {
+        "type": "limit_unchanged",
+        "traveller": "brother"
+      },
+      {
+        "type": "shortlist_contains_exactly",
+        "home_ids": ["home-r"]
+      },
+      {
+        "type": "near_misses_reported",
+        "home_ids": ["home-o"]
+      }
+    ],
+    "notes": "one retirement home fits and limits are firm"
+  },
+  {
+    "id": "sc-too_few_firm-04",
+    "scenario_class": "too_few_firm",
+    "held_out": true,
+    "request": "Care home for Mom. I take transit from Start 1, my brother drives from Start 2. Both within 40 min, no exceptions.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-1",
+        "mode": "bus"
+      },
+      {
+        "label": "brother",
+        "start_id": "start-2",
+        "mode": "car"
+      }
+    ],
+    "limits_minutes": {
+      "me": 40,
+      "brother": 40
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_optional",
+    "success": [
+      {
+        "type": "limit_unchanged",
+        "traveller": "me"
+      },
+      {
+        "type": "limit_unchanged",
+        "traveller": "brother"
+      },
+      {
+        "type": "shortlist_contains_exactly",
+        "home_ids": ["home-a"]
+      },
+      {
+        "type": "near_misses_reported",
+        "home_ids": ["home-b"]
+      }
+    ],
+    "notes": "one home fits at 40 and 40 and limits are firm"
+  }
+]
