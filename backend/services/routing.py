@@ -49,7 +49,44 @@ class RoutingNotConfigured(RuntimeError):
     """GEOAPIFY_API_KEY is not set."""
 
 
-def parse_route(payload: dict) -> dict | None:
+def _has_transit_step(properties: dict) -> bool:
+    """Return True if any route step has a Transit* type; HTTP 200 under mode=transit is not evidence of transit."""
+    if not isinstance(properties, dict):
+        return False
+    legs = properties.get("legs")
+    if not isinstance(legs, list):
+        return False
+    for leg in legs:
+        if not isinstance(leg, dict):
+            continue
+        steps = leg.get("steps")
+        if not isinstance(steps, list):
+            continue
+        for step in steps:
+            if not isinstance(step, dict):
+                continue
+            instruction = step.get("instruction")
+            if isinstance(instruction, dict) and "type" in instruction:
+                step_type = instruction["type"]
+            else:
+                step_type = step.get("type")
+            if isinstance(step_type, str) and step_type.startswith("Transit"):
+                return True
+    return False
+
+
+def _route_params(origin: dict[str, float], facility: dict, mode: str, key: str) -> dict[str, str]:
+    params = {
+        "waypoints": f"{origin['lat']},{origin['lng']}|{facility['lat']},{facility['lng']}",
+        "mode": GEOAPIFY_MODES[mode],
+        "apiKey": key,
+    }
+    if mode == "bus":
+        params["details"] = "instruction_details"
+    return params
+
+
+def parse_route(payload: dict, *, mode: str | None = None) -> dict | None:
     """Geoapify Routing response -> eta, distance and [lat, lng] points, or None if unusable."""
     features = payload.get("features") or []
     if not features:
@@ -69,25 +106,25 @@ def parse_route(payload: dict) -> dict | None:
     distance_m = properties.get("distance")
     if len(points) < 2 or time_s is None or distance_m is None:
         return None
-    return {
+    route: dict = {
         "eta_minutes": round(time_s / 60),
         "distance_km": round(distance_m / 1000, 1),
         "geometry": points,
     }
+    if mode == "bus":
+        route["transit_step"] = _has_transit_step(properties)
+    return route
 
 
 async def _fetch_route(
     client: httpx.AsyncClient, key: str, origin: dict[str, float], facility: dict, mode: str
 ) -> dict | None:
-    params = {
-        "waypoints": f"{origin['lat']},{origin['lng']}|{facility['lat']},{facility['lng']}",
-        "mode": GEOAPIFY_MODES[mode],
-        "apiKey": key,
-    }
+    params = _route_params(origin, facility, mode, key)
     with timed(ROUTING_CALL_DURATION, mode=mode) as timing:
         try:
             response = await client.get(routing_url(), params=params)
             response.raise_for_status()
+            # Keep /routes response keys unchanged here; a later change handles /routes.
             parsed = parse_route(response.json())
         except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError) as exc:
             timing.outcome = "timeout" if isinstance(exc, httpx.TimeoutException) else "error"
@@ -195,16 +232,12 @@ async def _attempt_route(
     mode: str,
 ) -> tuple[dict | None, int | None, str | None, str | None]:
     """Execute one Geoapify Routing call and classify failures without logging secrets."""
-    params = {
-        "waypoints": f"{origin['lat']},{origin['lng']}|{facility['lat']},{facility['lng']}",
-        "mode": GEOAPIFY_MODES[mode],  # same mode mapping as _fetch_route
-        "apiKey": key,
-    }
+    params = _route_params(origin, facility, mode, key)
     with timed(ROUTING_CALL_DURATION, mode=mode) as timing:  # keep latency metric consistent with _fetch_route
         try:
             response = await client.get(routing_url(), params=params)  # same routing_url() helper as _fetch_route
             response.raise_for_status()
-            parsed = parse_route(response.json())
+            parsed = parse_route(response.json(), mode=mode)
         except httpx.TimeoutException:
             timing.outcome = "timeout"
             _log_failure(mode, facility, "Timeout")

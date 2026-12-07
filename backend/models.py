@@ -479,7 +479,7 @@ UnverifiedReason   = Literal["missing_contact_and_hours"]
 TravelTimeStatus   = Literal["confirmed", "estimated", "unknown"]
 TravelTimeSource   = Literal["geoapify_live", "recorded", "haversine_fallback", "unavailable"]
 TravelTimeReason   = Literal["ok", "rate_limited", "provider_error", "provider_timeout", "no_route",
-                             "missing_coords", "mode_unverified", "not_configured", "cap_exceeded", "deadline_exceeded"]
+                             "missing_coords", "mode_unverified", "no_transit_step", "not_configured", "cap_exceeded", "deadline_exceeded"]
 MapCategoryFilter  = Literal["all", "hospital", "ambulatory", "residential"]
 
 

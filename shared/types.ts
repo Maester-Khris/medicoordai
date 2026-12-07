@@ -397,7 +397,7 @@ export type UnverifiedReason   = "missing_contact_and_hours"
 export type TravelTimeStatus   = "confirmed" | "estimated" | "unknown"
 export type TravelTimeSource   = "geoapify_live" | "recorded" | "haversine_fallback" | "unavailable"
 export type TravelTimeReason   = "ok" | "rate_limited" | "provider_error" | "provider_timeout" | "no_route"
-  | "missing_coords" | "mode_unverified" | "not_configured" | "cap_exceeded" | "deadline_exceeded"
+  | "missing_coords" | "mode_unverified" | "no_transit_step" | "not_configured" | "cap_exceeded" | "deadline_exceeded"
 export interface SearchFacilitiesInput { origin: ToolLatLng; category: MapCategoryFilter; radius_km: number; max_wait_minutes: number | null; sort: "distance"; limit: number }
 export interface FacilitySearchHit { facility_id: string; name: string; category: FacilityCategory; address: string; phone: string | null; distance_km: number; wait_minutes: number | null; verification_status: VerificationStatus }
 export interface SearchFacilitiesOutput { facilities: FacilitySearchHit[]; total_matched: number; truncated: boolean }

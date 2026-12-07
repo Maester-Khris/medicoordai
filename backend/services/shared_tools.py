@@ -218,6 +218,16 @@ class ToolRuntime:
     ) -> TravelTimeResult:
         """Convert one provider outcome into a confirmed, estimated, or unknown result."""
         if outcome.route is not None and outcome.route.get("eta_minutes") is not None:
+            if mode == "bus" and outcome.route.get("transit_step") is not True:
+                return cls._fallback_result(
+                    facility_id=facility_id,
+                    origin=origin,
+                    row=row,
+                    mode=mode,
+                    allow_estimate_fallback=allow_estimate_fallback,
+                    reason="no_transit_step",
+                    attempts=outcome.attempts,
+                )
             return TravelTimeResult(
                 facility_id=facility_id,
                 minutes=outcome.route["eta_minutes"],
@@ -226,7 +236,11 @@ class ToolRuntime:
                 reason="ok",
                 attempts=outcome.attempts,
             )
-        reason = _ERROR_REASON_MAP.get(outcome.error_type or "", "provider_error")
+        # Geoapify returns HTTP 400 ("No path could be found") when no route exists.
+        if outcome.error_type == "HTTPStatus" and outcome.status == 400:
+            reason: TravelTimeReason = "no_route"
+        else:
+            reason = _ERROR_REASON_MAP.get(outcome.error_type or "", "provider_error")
         return cls._fallback_result(
             facility_id=facility_id,
             origin=origin,

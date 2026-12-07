@@ -128,7 +128,8 @@ async def test_bus_with_transit_flag_off_and_no_fallback_is_unknown() -> None:
 @pytest.mark.asyncio
 async def test_bus_with_transit_flag_on_is_confirmed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GEOAPIFY_TRANSIT_CONFIRMED_ENABLED", "true")
-    prov = FakeProvider()
+    # D5: a bus route is confirmed only when it carries a Transit* step.
+    prov = FakeProvider([RouteFetchOutcome({**ROUTE, "transit_step": True}, None, None, 1)])
     r = (await _rt(prov).get_travel_times(_inp(["a"], mode="bus"))).results[0]
     assert prov.calls == [("bus", ["a"])] and (r.status, r.source) == ("confirmed", "geoapify_live")
 
