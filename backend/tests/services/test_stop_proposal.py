@@ -87,9 +87,18 @@ def test_enough_in_report_facts_alone_is_a_proposal_and_the_classification_is_fo
     assert result["turn_type"] == "triage" and "stop_accepted" in result["sufficiency"]["trace"]
 
 
-def test_an_accepted_routine_stop_is_still_raised_to_moderate_because_the_probe_is_unconfirmed() -> None:
+def test_an_accepted_routine_stop_stays_routine_when_only_the_optional_probe_was_skipped() -> None:
+    # the model chose to skip the probe; that choice is not an unconfirmed safety item, so no floor and no note
     client = _Scripted(_resp(None, _report(BASICS_FACTS, enough=True), _triage("routine")), _resp("Rest at home."))
-    assert _go(client)["severity"] == "moderate"
+    result = _go(client)
+    assert result["severity"] == "routine" and "could not confirm" not in result["response"].lower()
+
+
+def test_an_accepted_routine_stop_with_a_declined_screen_is_still_raised_with_the_note() -> None:
+    declined = [{"item_id": "u:screen", "status": "declined", "quote": "None of those things"}, *BASICS_FACTS[1:]]
+    client = _Scripted(_resp(None, _report(declined, enough=True), _triage("routine")), _resp("Rest at home."))
+    result = _go(client)
+    assert result["severity"] == "moderate" and "could not confirm" in result["response"].lower()
 
 
 def test_a_proposed_stop_with_the_screen_never_asked_is_rejected_and_the_screen_is_asked() -> None:

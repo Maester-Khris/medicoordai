@@ -978,6 +978,10 @@ class LLMAgent:
                 prior_facts=ctx.prior_facts,
             )
             unconfirmed = unconfirmed_items(gap_required, gap_known)
+            if ctx.stop_accepted:
+                # The model chose to skip the optional probe and the gate accepted it: that is not a missing
+                # safety item, so only the screen (if declined) can still raise the severity and add the note.
+                unconfirmed = tuple(i for i in unconfirmed if i.item_id != PROBE_ID)
             # Only when no question is left to ask (the cap, or every item answered or declined).
             # An accepted stop leaves the optional probe unconfirmed, and the floor is the rule for unconfirmed items.
             floored = apply_cap_floor(severity, unconfirmed) if gap_decision.action != "ask" or ctx.stop_accepted else severity
