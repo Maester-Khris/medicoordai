@@ -188,3 +188,12 @@ def test_the_prompt_tells_the_model_how_to_word_the_probe() -> None:
     from llm.prompts import build_system_prompt
     prompt = build_system_prompt(sufficiency=True)
     assert PROBE_ID in prompt and "one question" in prompt.lower()
+
+
+def test_a_screen_asked_earlier_is_not_asked_again_after_the_probe() -> None:
+    # the model never reported the screen; the probe came in between, so the screen was not the last question
+    facts = [f for f in BASICS_FACTS if f["item_id"] != "u:screen"]
+    client = _Scripted(_resp(None, _triage("moderate"), _report(facts)), _resp("See a clinic soon."))
+    result = _go(client, PATIENT_3, TURN_3)
+    assert result["turn_type"] == "triage"
+    assert not any(item.startswith("u:") for item in result["sufficiency"]["missing"])

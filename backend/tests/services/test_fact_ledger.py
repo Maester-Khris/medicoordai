@@ -159,15 +159,15 @@ def test_a_fact_dropped_by_the_model_is_remembered_and_the_conversation_can_clas
     assert result["sufficiency"]["covered"] is True and "ledger_used" in result["sufficiency"]["trace"]
 
 
-def test_without_a_store_the_same_turn_reopens_the_screen() -> None:
+def test_without_a_store_the_asked_screen_is_declined_by_code_not_asked_again() -> None:
     result = _go(_final_turn_client(), PATIENT_3, TURN_3, store=None)
-    assert result["turn_type"] == "followup" and result["response"].startswith(SCREEN_QUESTION)
+    assert result["turn_type"] == "triage" and "ledger_used" not in result["sufficiency"]["trace"]
 
 
 def test_a_remembered_fact_whose_quote_is_not_in_the_patient_text_does_not_count() -> None:
     stale = [{"item_id": "u:screen", "status": "answered", "quote": "completely invented words"}, *BASICS[1:]]
     result = _go(_final_turn_client(), PATIENT_3, TURN_3, store=_primed(stale))
-    assert result["turn_type"] == "followup"
+    assert result["turn_type"] == "triage"  # the invented screen is not counted as answered; code declines it
 
 
 def test_each_turn_saves_the_merged_facts() -> None:
@@ -194,7 +194,7 @@ def test_other_modes_never_touch_the_store(monkeypatch: pytest.MonkeyPatch, mode
 
 def test_a_broken_store_never_breaks_a_turn() -> None:
     result = _go(_final_turn_client(), PATIENT_3, TURN_3, store=_Broken())
-    assert result["turn_type"] == "followup" and result["response"].startswith(SCREEN_QUESTION)  # stateless again
+    assert result["turn_type"] == "triage"  # stateless again: the asked screen is declined by code
 
 
 def test_the_first_message_shortcut_does_not_touch_the_store() -> None:

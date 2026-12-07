@@ -496,8 +496,11 @@ class LLMAgent:
 
         # The red-flag floor reads everything the patient has said, not only this message.
         ctx.user_texts = [m["content"] for m in history if m.get("role") == "user"] + [user_message]
-        last_assistant = next((m for m in reversed(history) if m.get("role") == "assistant"), None)
-        ctx.screen_asked = bool(last_assistant) and is_grouped_question(str(last_assistant.get("content", "")).strip())
+        # The screen counts as asked if any earlier assistant message was it, not only the last one: after the
+        # probe came in between, an unreported screen was otherwise asked a second time.
+        ctx.screen_asked = any(
+            m.get("role") == "assistant" and is_grouped_question(str(m.get("content", "")).strip()) for m in history
+        )
         # The probe is the only other question the enforced path asks, after the code-sent screen.
         assistant_turns = [str(m.get("content", "")).strip() for m in history if m.get("role") == "assistant"]
         ctx.probe_asked = (
