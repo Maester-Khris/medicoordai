@@ -209,3 +209,10 @@ def build_graph_context_block(context: GraphContext) -> str:
         f"<possible_complaint>{clean_reference_text(context.complaint_name or '')}</possible_complaint>\n"
         "<red_flags_to_screen_for>\n" + "\n".join(lines) + "\n</red_flags_to_screen_for>"
     )
+
+
+# One short extra call when the model did not word the probe itself; the system prompt already carries the rules.
+PROBE_WORDING_INSTRUCTION = (
+    "Reply with ONE plain question for the patient, with exactly one question mark: what would make this "
+    "patient's problem more serious or worrying to them. No condition names, no advice, no other text."
+)

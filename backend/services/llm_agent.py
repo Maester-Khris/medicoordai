@@ -38,6 +38,7 @@ VALID_SEVERITIES = frozenset(TRIAGE_RESPONSE.parameters["severity"]["enum"])  # 
 from starlette.concurrency import run_in_threadpool
 
 from llm.prompts import (
+    PROBE_WORDING_INSTRUCTION,
     build_graph_context_block,
     build_medical_context_block,
     build_system_prompt,
@@ -589,8 +590,22 @@ class LLMAgent:
                 extra={"error_type": type(exc).__name__, "user_turns": user_turns},
             )
 
+    async def _worded_probe(
+        self, messages: list[LLMMessage], resp: LLMResponse, decision: Decision, ctx: _TurnContext,
+    ) -> str | None:
+        """When the probe is next and the model did not word it in its own reply, ask it once, with no tools,
+        for just that question. The wording is validated like any other; None means the fixed question goes out."""
+        item = decision.next_item
+        asking = ctx.report_args.get("asking") if isinstance(ctx.report_args, dict) else None
+        if item is None or item.item_id != PROBE_ID or (asking == PROBE_ID and _probe_text_ok(resp.content)):
+            return None
+        instruction = LLMMessage(role="system", content=PROBE_WORDING_INSTRUCTION)
+        extra = await self._chat(ctx, messages=[*messages, instruction], tools=None, temperature=0.2)
+        return extra.content if _probe_text_ok(extra.content) else None
+
     def _sufficiency_followup(
         self, text: str | None, tool_calls: list[dict], known: KnownFacts, decision: Decision, ctx: _TurnContext,
+        probe_text: str | None = None,
     ) -> dict:
         """An enforced follow-up. The model's own wording goes out only when it is asking about the item
         the stop rule wants next; otherwise the fixed question for that item does, so the patient is
@@ -613,6 +628,9 @@ class LLMAgent:
                 ctx.trace.append("probe_text_rejected")
             else:
                 ctx.trace.append("probe_text_used")
+        if probe_text and item is not None and item.item_id == PROBE_ID and not keep:
+            text, keep = probe_text, True
+            ctx.trace.append("probe_worded_by_call")
         question = None
         if keep:
             text, question, _ = _slot_turn(text, tool_calls) if slot_buttons_enabled() else (text, None, None)
@@ -824,7 +842,8 @@ class LLMAgent:
                 ctx.trace.append("forced_call")
                 return await self._run(messages, lat, lng, force=True, user_turns=user_turns, ctx=ctx, hard_force=True)
             if decision.action == "ask":
-                return self._sufficiency_followup(resp.content, resp.tool_calls or [], known, decision, ctx)
+                probe_text = await self._worded_probe(messages, resp, decision, ctx)
+                return self._sufficiency_followup(resp.content, resp.tool_calls or [], known, decision, ctx, probe_text)
             ctx.trace.append("safe_failure_line")
             result = _followup(SAFE_FAILURE_LINE, ctx)  # a hard-forced call still returned no classification
             result["sufficiency"] = _sufficiency_debug(decision, ctx.report_args, True, ctx.trace)

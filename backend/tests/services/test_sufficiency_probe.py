@@ -143,9 +143,24 @@ def test_a_bad_model_probe_is_replaced_by_the_fixed_question(text: str) -> None:
     assert result["response"] == PROBE_QUESTION
 
 
-def test_a_probe_the_model_did_not_claim_is_asked_with_the_fixed_question() -> None:
-    result = _go(_Scripted(_resp(PROBE_TEXT, _report(BASICS_FACTS, ""))), PATIENT_2, TURN_2)
-    assert result["response"] == PROBE_QUESTION
+def test_a_probe_the_model_did_not_claim_is_worded_by_one_extra_call() -> None:
+    client = _Scripted(_resp(None, _report(BASICS_FACTS, "")), _resp(PROBE_TEXT))
+    result = _go(client, PATIENT_2, TURN_2)
+    assert client.n == 2 and result["response"] == PROBE_TEXT
+    assert "probe_not_claimed" in result["sufficiency"]["trace"] and "probe_worded_by_call" in result["sufficiency"]["trace"]
+
+
+def test_an_unusable_extra_call_falls_back_to_the_fixed_question() -> None:
+    client = _Scripted(_resp(None, _report(BASICS_FACTS, "")), _resp("Is she drowsy? Is she drinking?"))
+    result = _go(client, PATIENT_2, TURN_2)
+    assert client.n == 2 and result["response"] == PROBE_QUESTION
+    assert "probe_worded_by_call" not in result["sufficiency"]["trace"]
+
+
+def test_a_usable_model_probe_costs_no_extra_call() -> None:
+    client = _Scripted(_resp(PROBE_TEXT, _report(BASICS_FACTS, PROBE_ID)))
+    _go(client, PATIENT_2, TURN_2)
+    assert client.n == 1
 
 
 def test_a_quoted_answer_to_the_probe_lets_the_conversation_classify() -> None:
