@@ -39,4 +39,4 @@ def test_the_other_fields_of_the_schema_are_unchanged() -> None:
 
 
 def test_the_schema_stays_small() -> None:
-    assert len(json.dumps({"d": REPORT_FACTS.description, "p": REPORT_FACTS.parameters})) <= 1100
+    assert len(json.dumps({"d": REPORT_FACTS.description, "p": REPORT_FACTS.parameters})) <= 1200

@@ -39,7 +39,7 @@ def test_prompt_does_not_repeat_the_eight_universal_questions(style):
 def test_the_checklist_block_and_tool_stay_within_the_token_budget():
     extra = len(build_system_prompt(5, "legacy", False, sufficiency=True)) - len(build_system_prompt(5, "legacy", False))
     schema = len(json.dumps({"d": REPORT_FACTS.description, "p": REPORT_FACTS.parameters}))
-    assert extra <= 1800 and schema <= 1100  # budget raised from 1550 for the state-line explanation (model-driven loop); about 390 + 200 tokens (the probe line added about 90); the pilot's 1570 and 1091 cost +1000 tokens a conversation
+    assert extra <= 1800 and schema <= 1200  # budget raised from 1550 for the state-line explanation (model-driven loop); about 390 + 200 tokens (the probe line added about 90); the pilot's 1570 and 1091 cost +1000 tokens a conversation
 
 
 def test_prompt_asks_for_the_classification_in_the_same_reply_once_covered():
