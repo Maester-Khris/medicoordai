@@ -45,7 +45,10 @@ describe('what the browser sends to Sentry', () => {
     expect(all).toContain('radius_m=2000')
     expect(all).toContain('"type":"transaction"')
     expect(all).toContain('lat=[removed]')
-    expect(all).not.toMatch(/-?(43|79)\.\d{4}/)
+    // check each planted coordinate: a pattern like (43|79)\.\d{4} also matches float timestamps
+    for (const coord of ['6532', '3832', '1111', '2222', '3333', '4444', '5555', '6666']) {
+      expect(all).not.toMatch(new RegExp(`(43|79)\\.${coord}`))
+    }
   })
 
   it('does not record sessions for replay: the recording keeps the full page address', () => {
