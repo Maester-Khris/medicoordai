@@ -229,3 +229,28 @@ Shared base for map navigation (this sprint) and the harness-engineering "agent 
 - Cited paths and lines were checked against the repo (`Home.tsx:163`, `MapPanel.tsx:948`, `useTriageState.ts:36`, `guest_store.py:18`, `/geocode` 404 pattern, `useProximitySearch.ts` query-string coordinates): all hold. Files the draft called unverified exist.
 - Changed: section 4 rewritten (no keyword list, backend-unreachable row, enforcement independent of the chat floor mode); `knownFacts` removed from per-chat state because the A4 design is stateless; `health_redirect` outcome removed; chat-restore gets its own flag.
 - Not checked: the planner prompt, rate-limit numbers, and the `MapPanel` controlled-prop refactor cost (builder items).
+
+## Addendum (2026-12-04 to 2026-12-05): changes after the browser check
+
+What the build does beyond the design above. Each change has tests; the commits are on the Sprint 26 branch.
+
+**Backend (`backend/services/map_plan.py`, `POST /map/plan`)**
+- **Real GPS only.** The request carries `has_user_coords`. The model may use the `user` origin or target only when it is true, and the validator rejects a plan that uses `user` without it. (8dc553a)
+- **Null search values repaired at the boundary.** `_fill_search_defaults` turns a `null` `radius_km` into 10 km and a `null` `limit` into 5 before `parse_plan`; `parse_plan` itself stays strict (rule 8). (8dc553a)
+- **Code-owned refusals before any model call**, returned as `outcome: "empty"` with a `reason`:
+  - `unsupported_place`: pharmacies, drug stores, dentists, optometrists and opticians, physiotherapy (none are in the data). (8dc553a)
+  - `kind_not_in_data`: walk-in, walking clinic, urgent care and bare "clinic" requests with no named candidate, because the data has no walk-in type. (a7fe2aa, c20f090)
+  - `reason` is null for every other outcome.
+- **Rule 3 of the planner prompt reworded** so place searches are not treated as clinical advice. (5b5d381)
+- The red-flag path is unchanged. With no anchor, its hospitals are measured from downtown Toronto.
+
+**Web app (`useMapNav`, `mapNavRun`, map bar)**
+- **Downtown fallback.** With no GPS and no `@location`, downtown Toronto stands in as the anchor so proximity searches still work, and the answer names it ("downtown Toronto"). (7e67b55)
+- **Map matches the answer.** A search step also sets the radius, open-now and category on the map, even when the plan has no separate filter step. The answer names the nearest facility. Undo, or a manual filter change, clears the answer. (7e67b55)
+- **Nearest result highlighted**, and a shorter placeholder in the map bar. (9754ff7)
+- **Bar placement.** On desktop the bar sits to the right of the legend. On phones the legend hides while the bar shows. The controls stay in one row and the card scrolls. (e71d59f, 9a275ba)
+- **Badge and pin.** The badge counts the places actually drawn under every filter. The search pin has a name (`title`). (d9a58c8)
+- **New conversation** discards the unsent bar draft and its map state, on desktop and phone. (534b0b1, 57bf7cc, 8b35303, 9b7b621)
+- **Honest refusal text per reason**, and the `ambulatory` category shown as "Community care" in the legend, chips, summary and applied chip. (3ae9450, 9fd6352)
+
+**Still open:** whether the search pin needs an `aria-label` as well as its `title`; whether New conversation should also clear the bar's place box (today only the main text is cleared); the place-type subtypes (Sprint 27, G2). The production setting of `MAP_NAV_MODE` and `CHAT_RESTORE_MODE` is recorded in the changelog.
