@@ -6,6 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from services.shortlist import rules
+from services.shortlist.rules import NEAR_MISS_MAX_OVER_MINUTES
+
 TESTS_DIR = Path(__file__).parent
 WORLD_PATH = TESTS_DIR / "fixtures" / "shortlist_world.json"
 CASES_DIR = TESTS_DIR / "cases" / "shortlist"
@@ -253,7 +256,6 @@ def test_exact_shortlist_rules_match_the_world():
             assert set(rule["home_ids"]) == reference_shortlist(world, case, limits), case["id"]
 
 
-NEAR_MISS_MAX_OVER_MINUTES = 10  # spec section 7: every traveller at most this far over their final limit
 
 
 def _final_limits(case: dict) -> dict:
@@ -281,3 +283,7 @@ def test_near_miss_rules_match_the_world():
             if rule["type"] == "near_misses_reported":
                 limits = _final_limits(case)
                 assert set(rule["home_ids"]) == reference_near_misses(world, case, limits), case["id"]
+
+
+def test_validator_uses_the_shared_cutoff():
+    assert NEAR_MISS_MAX_OVER_MINUTES is rules.NEAR_MISS_MAX_OVER_MINUTES
