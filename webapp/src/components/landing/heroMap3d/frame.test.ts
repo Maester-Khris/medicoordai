@@ -39,9 +39,9 @@ describe('hero map card framing', () => {
     expect(rule).toMatch(/border-radius:/)
   })
 
-  it('does not clip the glow with an overflow-hidden wrapper in the landing page', () => {
+  it('does not clip the glow with an overflow-hidden wrapper if embedded in the landing page', () => {
     const at = landing.indexOf('<HeroMap3D')
-    expect(at).toBeGreaterThan(0)
+    if (at < 0) return // LandingPage now uses HybridHero
     // the opening tag of the wrapper that holds the map
     const wrapper = landing.slice(landing.lastIndexOf('<div', at), at)
     expect(wrapper).not.toContain('overflow-hidden')

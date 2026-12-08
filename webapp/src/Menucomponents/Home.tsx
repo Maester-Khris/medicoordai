@@ -20,6 +20,7 @@ import { useChatNavKey, useChatStateStore } from '../hooks/useChatStateStore'
 import { lookupUrl, readLookupAnchor, type LookupAnchor } from '../lib/lookupAnchor'
 import { initialChatOpen } from '../lib/chatLayout'
 import { readPinLabel } from '../lib/nearestFirst'
+import { readInitialPrompt } from '../lib/initialPrompt'
 
 interface HomeProps {
   facilities: Facility[]
@@ -50,15 +51,18 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
   const [sessionKey, setSessionKey] = useState(0)
   const { navKey, promoteDraft } = useChatNavKey(store, sessionKey)
   const mapNav = useMapNavView({ facilities, userCoords: geo.coords, sessionId: navKey, store })
-  // Text the map bar hands to the chat box ("Open symptom chat"); the visitor sends it.
-  const [chatPrefill, setChatPrefill] = useState<{ text: string; id: number } | null>(null)
-  const [isModalOpen, setIsModalOpen] = useState(false)
-  const [modalTab, setModalTab] = useState<"signin" | "signup">("signin")
   const location = useLocation()
   const navigate = useNavigate()
   const [lookupPin, setLookupPin] = useState<LookupAnchor | null>(readLookupAnchor)
   const [lookupLabel, setLookupLabel] = useState<string | null>(() => readPinLabel(location.state))
-  const [chatOpen, setChatOpen] = useState(() => initialChatOpen(lookupPin))
+  // Text handed from the map bar ("Open symptom chat") or landing hero; the visitor sends it.
+  const [chatPrefill, setChatPrefill] = useState<{ text: string; id: number } | null>(() => {
+    const prompt = readInitialPrompt(location.state)
+    return prompt ? { text: prompt, id: 1 } : null
+  })
+  const [isModalOpen, setIsModalOpen] = useState(false)
+  const [modalTab, setModalTab] = useState<"signin" | "signup">("signin")
+  const [chatOpen, setChatOpen] = useState(() => readInitialPrompt(location.state) !== null || initialChatOpen(lookupPin))
   // Set when the visitor collapses the chat themselves, so the rail takes focus from the hidden button.
   const [collapsedByVisitor, setCollapsedByVisitor] = useState(false)
   const chatWrapperRef = useRef<HTMLDivElement>(null)

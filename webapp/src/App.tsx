@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/react"
 import { useState } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import Home from './Menucomponents/Home'
 import SetupPage from './pages/SetupPage'
 import TestLocationPage from './pages/TestLocationPage'
@@ -31,6 +31,7 @@ import { useNotificationPermission } from './hooks/useNotificationPermission'
 import { useAuth } from './auth/useAuth'
 import { useProfile } from './hooks/useProfile'
 import { readLookupAnchor } from './lib/lookupAnchor'
+import { readInitialPrompt } from './lib/initialPrompt'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, isGuest, loading } = useAuth()
@@ -49,6 +50,8 @@ function LandingRoute() {
 
 function AppInner() {
   const isMobile = useBreakpoint()
+  const location = useLocation()
+  const initialPrompt = readInitialPrompt(location.state)
   const { user, isGuest } = useAuth()
   const { profile, refetch: refetchProfile } = useProfile()
   const { facilities, loading: facilitiesLoading, waitAsOf } = useFacilities()
@@ -156,7 +159,7 @@ function AppInner() {
       )}
       {!isMobile && showOnboarding && <OnboardingOverlay onComplete={refetchProfile} />}
       {isMobile
-        ? <MobileLayout {...sharedProps} />
+        ? <MobileLayout {...sharedProps} initialPrompt={initialPrompt} />
         : <Home {...sharedProps} />
       }
     </>

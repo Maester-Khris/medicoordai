@@ -49,6 +49,7 @@ interface MobileLayoutProps {
   createSession: (firstMessage: string) => Promise<Session | null>
   loadOlderMessages: (sessionId: string, beforeId: string) => Promise<Message[]>
   busyUntil: number | null
+  initialPrompt?: string | null
 }
 
 type ProgressStage = 'idle' | 'typing' | 'analyzing' | 'complete'
@@ -70,6 +71,7 @@ export function MobileLayout({
   sendMessage,
   createSession,
   busyUntil,
+  initialPrompt = null,
 }: MobileLayoutProps) {
   const { user, isGuest } = useAuth()
   const config = useConfig()
@@ -85,7 +87,7 @@ export function MobileLayout({
   const tapSessionId = triage.active ? triage.sessionId : activeSessionId
   const { getDirections } = useNextActions(tapSessionId)
   const [messages, setMessages] = useState<Message[]>([])
-  const [omniValue, setOmniValue] = useState('')
+  const [omniValue, setOmniValue] = useState(() => initialPrompt ?? '')
   const [progressStage, setProgressStage] = useState<ProgressStage>('idle')
   const [pendingQuestion, setPendingQuestion] = useState<{ question: AnswerQuestion; messageId: string; label: string } | null>(null)
   const [chosenId, setChosenId] = useState<string | null>(null)
@@ -95,7 +97,7 @@ export function MobileLayout({
   const conversationRef = useRef(0)
 
   // Nav
-  const [sheetState, setSheetState] = useState<SheetState>('peek')
+  const [sheetState, setSheetState] = useState<SheetState>(() => (initialPrompt ? 'half' : 'peek'))
   const geometry = useSheetGeometry()
   const [highlightRequest, setHighlightRequest] = useState<HighlightRequest | null>(null)
   const [nearestPlaceIds, setNearestPlaceIds] = useState<string[] | null>(null)
