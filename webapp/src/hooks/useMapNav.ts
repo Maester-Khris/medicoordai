@@ -39,7 +39,8 @@ function chipLabel(step: MapNavStep): string {
         case "hospital": return "Hospitals"
         case "ambulatory": return "Community care"
         case "residential": return "Residential"
-        case "all": return "All facilities"
+        case "all":
+        default: return "All facilities"
       }
     }
     case "set_hours": {
