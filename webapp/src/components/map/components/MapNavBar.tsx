@@ -53,7 +53,7 @@ export function MapNavBar(props: MapNavBarProps) {
   const handlePlaceKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault()
-      handleFindPlace()
+      void handleFindPlace()
     }
   }
 
@@ -199,6 +199,7 @@ export function MapNavBar(props: MapNavBarProps) {
               key={idx}
               role="option"
               onClick={() => handleSuggestionClick(s)}
+              onKeyDown={e => { if (e.key === 'Enter') handleSuggestionClick(s) }}
               style={{
                 padding: '8px 12px',
                 cursor: 'pointer',
@@ -227,7 +228,7 @@ export function MapNavBar(props: MapNavBarProps) {
             />
             <button
               type="button"
-              onClick={handleFindPlace}
+              onClick={() => void handleFindPlace()}
               disabled={finding}
               style={buttonStyle}
             >
