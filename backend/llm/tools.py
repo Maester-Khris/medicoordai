@@ -106,3 +106,30 @@ EMIT_MAP_PLAN = ToolDefinition(
     },
     required=["steps"],
 )
+
+# EMIT_SHORTLIST_PLAN is used by the one-call shortlist method (D6) only; it is not in ALL_TOOLS.
+
+EMIT_SHORTLIST_PLAN = ToolDefinition(
+    name="emit_shortlist_plan",
+    description=(
+        "Read a family's care-home request once and emit a plan. Set stretch only when the request "
+        "states a number of minutes one traveller can go to; otherwise stretch is null. List in "
+        "unknown_fields every requested detail among language, cost, waitlist and hours. "
+        "Never write answer text."
+    ),
+    parameters={
+        "stretch": {
+            "type": ["object", "null"],
+            "properties": {
+                "traveller": {"type": "string"},
+                "max_minutes": {"type": "integer"},
+            },
+            "required": ["traveller", "max_minutes"],
+        },
+        "unknown_fields": {
+            "type": "array",
+            "items": {"type": "string", "enum": ["language", "cost", "waitlist", "hours"]},
+        },
+    },
+    required=["stretch", "unknown_fields"],
+)
