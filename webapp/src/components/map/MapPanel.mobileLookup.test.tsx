@@ -10,7 +10,8 @@ const H = vi.hoisted(() => ({ results: [] as unknown[], layer: null as unknown, 
 
 vi.mock('react-leaflet', () => ({
   MapContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  Marker: () => null, Tooltip: () => null, Popup: () => null, TileLayer: () => null, CircleMarker: () => null,
+  Marker: () => null, Tooltip: () => null, Popup: () => null, CircleMarker: () => null,
+  TileLayer: ({ attribution }: { attribution?: string }) => <div data-testid="tile-attribution" dangerouslySetInnerHTML={{ __html: attribution ?? '' }} />,
   useMapEvents: () => null,
   useMap: () => ({
     setView: () => {}, fitBounds: () => {}, getSize: () => ({ x: 1000, y: 800 }), setZoom: () => {}, getZoom: () => 13,
@@ -100,7 +101,19 @@ describe('lookup arrival on a small screen', () => {
     mount('?lat=43.6500&lng=-79.3800')
     onNearestPlaces.mockClear()
     H.loading = true
-    act(() => Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Walk-in')!.click())
+    act(() => Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Community care')!.click())
     expect(onNearestPlaces).not.toHaveBeenCalled()
+  })
+})
+
+describe('map credit line (D5)', () => {
+  it('credits Geoapify with a link next to the routes, alongside OpenStreetMap and CARTO', () => {
+    mount('')
+    const credit = host.querySelector('[data-testid="tile-attribution"]')!
+    const geoapify = Array.from(credit.querySelectorAll('a')).find(a => a.textContent?.includes('Geoapify'))
+    expect(credit.textContent).toContain('Powered by Geoapify')
+    expect(geoapify?.getAttribute('href')).toBe('https://www.geoapify.com/')
+    expect(credit.textContent).toContain('OpenStreetMap')
+    expect(credit.textContent).toContain('CARTO')
   })
 })

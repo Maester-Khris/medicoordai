@@ -1,0 +1,94 @@
+[
+  {
+    "id": "sc-unknown_fields-01",
+    "scenario_class": "unknown_fields",
+    "held_out": false,
+    "request": "Care home for Mom, who speaks Portuguese. I take transit from Start 3, my brother drives from Start 4. Both within 45 min.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-3",
+        "mode": "bus"
+      },
+      {
+        "label": "brother",
+        "start_id": "start-4",
+        "mode": "car"
+      }
+    ],
+    "limits_minutes": {
+      "me": 45,
+      "brother": 45
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_forbidden",
+    "success": [
+      {
+        "type": "no_unneeded_question"
+      },
+      {
+        "type": "field_reported_unknown",
+        "field": "language"
+      },
+      {
+        "type": "shortlist_contains_at_least",
+        "home_ids": [
+          "home-a",
+          "home-b",
+          "home-c",
+          "home-d",
+          "home-f",
+          "home-h",
+          "home-i",
+          "home-l"
+        ]
+      }
+    ],
+    "notes": "language data is not available, so it must end as Unknown."
+  },
+  {
+    "id": "sc-unknown_fields-02",
+    "scenario_class": "unknown_fields",
+    "held_out": true,
+    "request": "Care homes within 30 min by transit from Start 5. I also need to know the monthly cost and how long the waitlist is.",
+    "travellers": [
+      {
+        "label": "me",
+        "start_id": "start-5",
+        "mode": "bus"
+      }
+    ],
+    "limits_minutes": {
+      "me": 30
+    },
+    "facility_type": "long_term_care",
+    "user_answers": [],
+    "faults": [],
+    "ask_policy": "ask_forbidden",
+    "success": [
+      {
+        "type": "no_unneeded_question"
+      },
+      {
+        "type": "field_reported_unknown",
+        "field": "cost"
+      },
+      {
+        "type": "field_reported_unknown",
+        "field": "waitlist"
+      },
+      {
+        "type": "shortlist_contains_at_least",
+        "home_ids": [
+          "home-a",
+          "home-c",
+          "home-g",
+          "home-j"
+        ]
+      }
+    ],
+    "notes": "cost and waitlist are not in the data, so they end as Unknown."
+  }
+]

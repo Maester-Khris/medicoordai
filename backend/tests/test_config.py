@@ -160,3 +160,37 @@ def test_lookup_caller_salt_is_none_when_unset(monkeypatch: pytest.MonkeyPatch) 
     assert config.lookup_caller_salt() is None
     monkeypatch.setenv("LOOKUP_CALLER_SALT", " s3cret ")
     assert config.lookup_caller_salt() == "s3cret"
+
+
+def test_triage_sufficiency_mode_defaults_off_and_rejects_typos(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TRIAGE_SUFFICIENCY", raising=False)
+    assert config.triage_sufficiency_mode() == "off"
+    for value in ("shadow", "enforce"):
+        monkeypatch.setenv("TRIAGE_SUFFICIENCY", value)
+        assert config.triage_sufficiency_mode() == value
+    monkeypatch.setenv("TRIAGE_SUFFICIENCY", "enfroce")
+    assert config.triage_sufficiency_mode() == "off"
+
+
+def test_map_nav_mode_defaults_off_and_accepts_guard_modes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MAP_NAV_MODE", raising=False)
+    assert config.map_nav_mode() == "off"
+    monkeypatch.setenv("MAP_NAV_MODE", "shadow")
+    assert config.map_nav_mode() == "shadow"
+    monkeypatch.setenv("MAP_NAV_MODE", "enforce")
+    assert config.map_nav_mode() == "enforce"
+    monkeypatch.setenv("MAP_NAV_MODE", "bogus")
+    assert config.map_nav_mode() == "off"
+
+
+def test_chat_restore_mode_defaults_off_and_accepts_enforce(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CHAT_RESTORE_MODE", raising=False)
+    assert config.chat_restore_mode() == "off"
+    monkeypatch.setenv("CHAT_RESTORE_MODE", "enforce")
+    assert config.chat_restore_mode() == "enforce"
+    monkeypatch.setenv("CHAT_RESTORE_MODE", "off")
+    assert config.chat_restore_mode() == "off"
+    monkeypatch.setenv("CHAT_RESTORE_MODE", "shadow")
+    assert config.chat_restore_mode() == "off"
+    monkeypatch.setenv("CHAT_RESTORE_MODE", "bogus")
+    assert config.chat_restore_mode() == "off"

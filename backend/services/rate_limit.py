@@ -48,6 +48,7 @@ _BUCKET_SETTINGS: dict[str, tuple[str, int, str, int]] = {
     "chat": ("RATE_LIMIT_CHAT_GUEST", GUEST_LIMIT, "RATE_LIMIT_CHAT_IP", IP_LIMIT),
     "routes": ("RATE_LIMIT_ROUTES_GUEST", ROUTES_GUEST_LIMIT, "RATE_LIMIT_ROUTES_IP", ROUTES_IP_LIMIT),
     "lookup": ("", 0, "RATE_LIMIT_LOOKUP_IP", LOOKUP_IP_LIMIT),  # no guest: the route is public
+    "map_plan": ("RATE_LIMIT_MAP_PLAN_GUEST", 30, "RATE_LIMIT_MAP_PLAN_IP", 90),  # guesses, tune after the shadow run
 }
 
 

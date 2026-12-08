@@ -4,7 +4,12 @@ import { useMap } from 'react-leaflet'
 import { useMapContext } from '../context/MapContext'
 import { cnTowerPos, buildTriageCandidates } from '../config/constants'
 
-export function MapFitBounds() {
+interface MapFitBoundsProps {
+  /** The view was moved on purpose (a map plan, a restored chat): do not pull it back to the CN Tower. */
+  keepView?: boolean
+}
+
+export function MapFitBounds({ keepView = false }: MapFitBoundsProps) {
   const map = useMap()
   const { activeTriage } = useMapContext()
 
@@ -21,9 +26,11 @@ export function MapFitBounds() {
   }, [activeTriage.active, map])
 
   useEffect(() => {
-    if (!activeTriage.active) {
+    if (!activeTriage.active && !keepView) {
       map.setView(cnTowerPos, 12)
     }
+  // keepView is read when triage ends or the map mounts; a plan that sets it must not re-run the snap
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTriage.active, map])
 
   return null

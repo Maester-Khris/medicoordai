@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import type { Facility, Message, Session, ConversationsCache, GeocodeResult, TappedAnswer } from '@shared/types'
 import type { SendResult } from '../hooks/useConversations'
 import { MapPanel } from '../components/map'
+import { MapNavBar } from '../components/map/components/MapNavBar'
 import { EmergencyCall } from '../components/EmergencyCall'
 import { ChatPanel } from './subcomponent/ChatPanel'
 import { CollapsedChatEntry } from './subcomponent/CollapsedChatEntry'
@@ -14,9 +15,12 @@ import { useProfile } from '../hooks/useProfile'
 import { useGeolocation } from '../hooks/useGeolocation'
 import { useConfig } from '../hooks/useConfig'
 import { useTriageState } from '../hooks/useTriageState'
+import { useMapNavView } from '../hooks/useMapNavView'
+import { useChatNavKey, useChatStateStore } from '../hooks/useChatStateStore'
 import { lookupUrl, readLookupAnchor, type LookupAnchor } from '../lib/lookupAnchor'
 import { initialChatOpen } from '../lib/chatLayout'
 import { readPinLabel } from '../lib/nearestFirst'
+import { readInitialPrompt } from '../lib/initialPrompt'
 
 interface HomeProps {
   facilities: Facility[]
@@ -41,16 +45,24 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
   const { user, isGuest } = useAuth()
   const { profile } = useProfile()
   const geo = useGeolocation()
-  const { triage, applyTriageResult, changeMode, selectFacility, reset: triageReset } = useTriageState()
+  const { lookup_enabled: lookupEnabled, chat_restore_mode: restoreMode } = useConfig()
+  const store = useChatStateStore(restoreMode)
+  const { triage, applyTriageResult, changeMode, selectFacility, reset: triageReset } = useTriageState(store)
   const [sessionKey, setSessionKey] = useState(0)
-  const [isModalOpen, setIsModalOpen] = useState(false)
-  const [modalTab, setModalTab] = useState<"signin" | "signup">("signin")
+  const { navKey, promoteDraft } = useChatNavKey(store, sessionKey)
+  const mapNav = useMapNavView({ facilities, userCoords: geo.coords, sessionId: navKey, store })
   const location = useLocation()
   const navigate = useNavigate()
-  const { lookup_enabled: lookupEnabled } = useConfig()
   const [lookupPin, setLookupPin] = useState<LookupAnchor | null>(readLookupAnchor)
   const [lookupLabel, setLookupLabel] = useState<string | null>(() => readPinLabel(location.state))
-  const [chatOpen, setChatOpen] = useState(() => initialChatOpen(lookupPin))
+  // Text handed from the map bar ("Open symptom chat") or landing hero; the visitor sends it.
+  const [chatPrefill, setChatPrefill] = useState<{ text: string; id: number } | null>(() => {
+    const prompt = readInitialPrompt(location.state)
+    return prompt ? { text: prompt, id: 1 } : null
+  })
+  const [isModalOpen, setIsModalOpen] = useState(false)
+  const [modalTab, setModalTab] = useState<"signin" | "signup">("signin")
+  const [chatOpen, setChatOpen] = useState(() => readInitialPrompt(location.state) !== null || initialChatOpen(lookupPin))
   // Set when the visitor collapses the chat themselves, so the rail takes focus from the hidden button.
   const [collapsedByVisitor, setCollapsedByVisitor] = useState(false)
   const chatWrapperRef = useRef<HTMLDivElement>(null)
@@ -72,7 +84,14 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
     prevChatOpenRef.current = chatOpen
   }, [chatOpen])
 
+  const handleOpenChatWith = (text: string): void => {
+    setCollapsedByVisitor(false)
+    setChatOpen(true)
+    setChatPrefill(previous => ({ text, id: (previous?.id ?? 0) + 1 }))
+  }
+
   const handleNewConversation = () => {
+    store.startDraft()
     triageReset()
     setSessionKey(k => k + 1)
   }
@@ -160,10 +179,16 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
             onSelectFacility={selectFacility}
             onNewConversation={handleNewConversation}
             // Not handleNewConversation: that remounts the panel and would lose the chosen chat.
-            onSwitchConversation={triageReset}
+            onSwitchConversation={nextId => {
+              // Restore on: the chat shows its own saved state. Off: the result is cleared, as before.
+              if (restoreMode !== 'enforce') triageReset()
+              store.activate(nextId)
+            }}
+            onSessionCreated={promoteDraft}
             // Collapsing belongs to lookup arrivals; everyone else keeps the chat as it was.
             onCollapse={lookupPin !== null ? () => { setCollapsedByVisitor(true); setChatOpen(false) } : undefined}
             busyUntil={busyUntil}
+            prefill={chatPrefill}
           />
         </div>
 
@@ -181,7 +206,17 @@ export default function Home({ facilities, facilitiesLoading, conversationsCache
             lookupLabelOverride={lookupLabel}
             // lifts the legend above the 911 button, which has the bottom left corner
             bottomInset={60}
+            mapView={mapNav.mapView}
+            onMapViewChange={mapNav.onMapViewChange}
           />
+          {mapNav.showBar && (
+            <div
+              data-testid="map-nav"
+              style={{ position: 'absolute', left: 484, right: 64, bottom: 12, zIndex: 1000, maxHeight: 'calc(100% - 120px)', overflowY: 'auto' }}
+            >
+              <MapNavBar mode={mapNav.mode} nav={mapNav.nav} facilities={facilities} onOpenChat={handleOpenChatWith} draftResetKey={sessionKey} />
+            </div>
+          )}
           <div
             data-testid="map-emergency"
             style={{

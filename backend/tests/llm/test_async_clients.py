@@ -83,3 +83,20 @@ def test_run_sync_lets_the_exception_through() -> None:
 
     with pytest.raises(ValueError, match="boom"):
         run_sync(boom())
+
+
+def test_run_sync_serves_several_threads_at_once_on_one_loop() -> None:
+    """The evaluation runner calls it from several worker threads. A shared loop driven with
+    run_until_complete from two threads raised 'This event loop is already running'."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    async def work() -> int:
+        await asyncio.sleep(0.3)
+        return id(asyncio.get_running_loop())
+
+    started = time.monotonic()
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        loops = list(pool.map(lambda _: run_sync(work()), range(6)))
+    assert len(set(loops)) == 1
+    assert time.monotonic() - started < 1.0  # six 0.3 s waits overlapped, not 1.8 s in a row

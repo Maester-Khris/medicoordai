@@ -15,6 +15,9 @@ import type {
 } from '@shared/types'
 import { AnswerButtons } from '../chat/AnswerButtons'
 import { MapPanel } from '../map'
+import { MapNavBar } from '../map/components/MapNavBar'
+import { useMapNavView } from '../../hooks/useMapNavView'
+import { useChatNavKey, useChatStateStore } from '../../hooks/useChatStateStore'
 import { MobileTopBar } from './MobileTopBar'
 import { DrawerMenu } from './DrawerMenu'
 import { BottomNavBar, type MobileTab } from './BottomNavBar'
@@ -46,6 +49,7 @@ interface MobileLayoutProps {
   createSession: (firstMessage: string) => Promise<Session | null>
   loadOlderMessages: (sessionId: string, beforeId: string) => Promise<Message[]>
   busyUntil: number | null
+  initialPrompt?: string | null
 }
 
 type ProgressStage = 'idle' | 'typing' | 'analyzing' | 'complete'
@@ -67,13 +71,15 @@ export function MobileLayout({
   sendMessage,
   createSession,
   busyUntil,
+  initialPrompt = null,
 }: MobileLayoutProps) {
   const { user, isGuest } = useAuth()
   const config = useConfig()
   const [usingFallbackLocation, setUsingFallbackLocation] = useState(false)
   const [lookupAnchor] = useState(readLookupAnchor)
   const geo = useGeolocation()
-  const { triage, applyTriageResult, changeMode, reset: triageReset } = useTriageState()
+  const store = useChatStateStore(config.chat_restore_mode)
+  const { triage, applyTriageResult, changeMode, reset: triageReset } = useTriageState(store)
 
   // Chat state (previously in AiAssistantTab)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
@@ -81,20 +87,23 @@ export function MobileLayout({
   const tapSessionId = triage.active ? triage.sessionId : activeSessionId
   const { getDirections } = useNextActions(tapSessionId)
   const [messages, setMessages] = useState<Message[]>([])
-  const [omniValue, setOmniValue] = useState('')
+  const [omniValue, setOmniValue] = useState(() => initialPrompt ?? '')
   const [progressStage, setProgressStage] = useState<ProgressStage>('idle')
   const [pendingQuestion, setPendingQuestion] = useState<{ question: AnswerQuestion; messageId: string; label: string } | null>(null)
   const [chosenId, setChosenId] = useState<string | null>(null)
   const [answerKey, setAnswerKey] = useState(0)
+  const [draftResetKey, setDraftResetKey] = useState(0)
   // Counts "New conversation": a reply sent before the latest one must not reach the screen.
   const conversationRef = useRef(0)
 
   // Nav
-  const [sheetState, setSheetState] = useState<SheetState>('peek')
+  const [sheetState, setSheetState] = useState<SheetState>(() => (initialPrompt ? 'half' : 'peek'))
   const geometry = useSheetGeometry()
   const [highlightRequest, setHighlightRequest] = useState<HighlightRequest | null>(null)
   const [nearestPlaceIds, setNearestPlaceIds] = useState<string[] | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
+  const { navKey, promoteDraft } = useChatNavKey(store, conversationRef.current)
+  const mapNav = useMapNavView({ facilities, userCoords: geo.coords, sessionId: navKey, store })
 
   // While the map's nearest view is active, the list shows only those facilities in the same distance order.
   const listedFacilities = useMemo(() => {
@@ -122,6 +131,8 @@ export function MobileLayout({
 
   const handleNewConversation = useCallback(() => {
     conversationRef.current += 1
+    store.startDraft()
+    setDraftResetKey(k => k + 1)
     triageReset()
     setHighlightRequest(null)
     setActiveSessionId(null)
@@ -130,7 +141,7 @@ export function MobileLayout({
     setProgressStage('idle')
     setPendingQuestion(null)
     setChosenId(null)
-  }, [triageReset])
+  }, [triageReset, store])
 
   const handleApplyTriage = useCallback(async (
     result: TriageResult,
@@ -173,7 +184,7 @@ export function MobileLayout({
       }
       sid = session.id
       // The message is still sent if the visitor moved on; only the screen is left alone.
-      if (onScreen()) setActiveSessionId(sid)
+      if (onScreen()) { setActiveSessionId(sid); promoteDraft(sid) }
     }
 
     const optimisticMsg: Message = {
@@ -230,7 +241,7 @@ export function MobileLayout({
         setProgressStage('idle')
       }
     }
-  }, [omniValue, user, geo, activeSessionId, createSession, sendMessage, handleApplyTriage, config, busyUntil])
+  }, [omniValue, user, geo, activeSessionId, createSession, sendMessage, handleApplyTriage, config, busyUntil, promoteDraft])
 
   const handleModeChange = useCallback((mode: TravelModeKey) => { void changeMode(mode) }, [changeMode])
 
@@ -288,9 +299,26 @@ export function MobileLayout({
           onModeChange={handleModeChange}
           highlightRequest={highlightRequest}
           bottomInset={heights.peek}
-          showLegend={geometry.free - heights.peek >= LEGEND_MIN_MAP_HEIGHT}
+          showLegend={!mapNav.showBar && geometry.free - heights.peek >= LEGEND_MIN_MAP_HEIGHT}
           onNearestPlaces={setNearestPlaceIds}
+          mapView={mapNav.mapView}
+          onMapViewChange={mapNav.onMapViewChange}
         />
+        {mapNav.showBar && (
+          <div
+            data-testid="map-nav"
+            style={{ position: 'absolute', left: 8, right: 8, bottom: heights.peek + 64, zIndex: 20, maxHeight: '40%', overflowY: 'auto' }}
+          >
+            <MapNavBar
+              mode={mapNav.mode}
+              nav={mapNav.nav}
+              facilities={facilities}
+              draftResetKey={draftResetKey}
+              // The text goes in the chat box and the sheet opens; the visitor sends it.
+              onOpenChat={text => { setOmniValue(text); setSheetState('half') }}
+            />
+          </div>
+        )}
       </div>
 
       {/* Fixed top bar */}

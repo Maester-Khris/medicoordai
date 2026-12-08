@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import type { NearbyFacility, UserAnchor } from '../../../shared/types'
+import { useState, useEffect, useMemo } from 'react'
+import type { FacilityCategory, NearbyFacility, NearbyRequest, UserAnchor } from '../../../shared/types'
 import { PROXIMITY_OPTIONS } from '../components/map/config/proximity'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
@@ -14,6 +14,9 @@ export function useProximitySearch(
   anchor:         UserAnchor,
   proximity:      string,
   categoryFilter: string,   // 'all' | 'hospital' | 'ambulatory' | 'residential'
+  // A radius that is not a preset (a map plan's 5 km): `proximity` is the preset that covers it, so the
+  // query still runs, and the results are cut to this distance here instead of skipping the query.
+  maxDistanceKm: number | null = null,
 ): UseProximitySearchResult {
   const [loaded, setLoaded] = useState<{ key: string; data: NearbyFacility[] }>({ key: '', data: [] })
   const radiusM = PROXIMITY_OPTIONS.find(opt => opt.value === proximity)?.radiusM
@@ -35,16 +38,15 @@ export function useProximitySearch(
     setLoading(true)
     setError(null)
 
-    const params = new URLSearchParams({
-      lat:      String(anchor.lat),
-      lng:      String(anchor.lng),
-      radius_m: String(radiusM),
+    // POST with the point in the body: coordinates never go in a URL, so no access log keeps them.
+    const body: NearbyRequest = { lat: anchor.lat, lng: anchor.lng, radius_m: radiusM }
+    if (categoryFilter !== 'all') body.category = categoryFilter as FacilityCategory
+
+    fetch(`${BASE_URL}/facilities/nearby`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify(body),
     })
-    if (categoryFilter !== 'all') params.set('category', categoryFilter)
-
-    const url = `${BASE_URL}/facilities/nearby?${params.toString()}`
-
-    fetch(url)
       .then(res => {
         if (!res.ok) throw new Error(`Proximity search failed (${res.status})`)
         return res.json() as Promise<NearbyFacility[]>
@@ -69,8 +71,12 @@ export function useProximitySearch(
   // categoryFilter: re-query when category chip changes so the DB pre-filters per category
 
   const current = loaded.key === requestKey
+  const results = useMemo(() => {
+    const data = current ? loaded.data : []
+    return maxDistanceKm === null ? data : data.filter(r => r.distance_m / 1000 <= maxDistanceKm)
+  }, [current, loaded.data, maxDistanceKm])
   return {
-    results: current ? loaded.data : [],
+    results,
     loading: radiusM !== undefined && (loading || !current),
     error,
   }

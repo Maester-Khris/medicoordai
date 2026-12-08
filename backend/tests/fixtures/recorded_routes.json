@@ -1,0 +1,99 @@
+{
+  "fixture-a|car": {
+    "eta_minutes": 12,
+    "distance_km": 3.4,
+    "geometry": [
+      [
+        43.7,
+        -79.4
+      ],
+      [
+        43.71,
+        -79.41
+      ]
+    ]
+  },
+  "fixture-a|walk": {
+    "eta_minutes": 28,
+    "distance_km": 2.1,
+    "geometry": [
+      [
+        43.7,
+        -79.4
+      ],
+      [
+        43.705,
+        -79.405
+      ],
+      [
+        43.71,
+        -79.41
+      ]
+    ]
+  },
+  "fixture-b|car": {
+    "eta_minutes": 18,
+    "distance_km": 5.2,
+    "geometry": [
+      [
+        43.7,
+        -79.4
+      ],
+      [
+        43.72,
+        -79.42
+      ]
+    ]
+  },
+  "fixture-b|walk": {
+    "eta_minutes": 35,
+    "distance_km": 3.8,
+    "geometry": [
+      [
+        43.7,
+        -79.4
+      ],
+      [
+        43.71,
+        -79.41
+      ],
+      [
+        43.72,
+        -79.42
+      ]
+    ]
+  },
+  "fixture-a|bus": {
+    "eta_minutes": 14,
+    "distance_km": 2.3,
+    "geometry": [
+      [
+        43.7,
+        -79.4
+      ],
+      [
+        43.705,
+        -79.4
+      ],
+      [
+        43.71,
+        -79.4
+      ]
+    ],
+    "transit_step": true
+  },
+  "fixture-b|bus": {
+    "eta_minutes": 22,
+    "distance_km": 4.1,
+    "geometry": [
+      [
+        43.7,
+        -79.4
+      ],
+      [
+        43.72,
+        -79.42
+      ]
+    ]
+  }
+}

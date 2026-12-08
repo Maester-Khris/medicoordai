@@ -90,7 +90,7 @@ def test_every_non_exempt_field_is_checked(tmp_path):
         "breaker_enabled": True, "breaker_failure_threshold": 9, "breaker_cooldown_seconds": 9.0,
         "capped_reply_sha256": "z", "graph_index_manifest_sha256": "z", "semantic_model_id": "other-model",
         "red_flag_floor_mode": "enforce", "groundedness_guard_mode": "off", "emergency_mismatch_mode": "off",
-        "red_flag_list_sha256": "z", "retry_budget_percent": 99,
+        "red_flag_list_sha256": "z", "retry_budget_percent": 99, "host_pin": "other:Host",
     }
     assert set(changes) == {f.name for f in dataclasses.fields(base)} - exempt
 

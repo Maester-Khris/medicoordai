@@ -3,7 +3,7 @@ import logging
 import os
 from collections.abc import Mapping
 import demo_db
-from config import demo_mode, stubbed_providers
+from config import demo_mode, shared_tools_enabled, stubbed_providers
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,11 +11,11 @@ from fastapi.responses import Response
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 from starlette.concurrency import run_in_threadpool
 from services import facility_bytes, facility_load, memory_profile, wait_cache
-from services.facilities import get_all_facilities, apply_wait_filter, annotate_wait_details
+from services.facilities import get_all_facilities, apply_wait_filter, annotate_wait_details, ensure_loaded
 from services.wait_cache import current_wait, max_age_seconds
 from services.proximity import find_facilities_within
 from db import supabase_rpc
-from models import MemoryProfileResponse, NearbyFacilityResult
+from models import MemoryProfileResponse, NearbyFacilityResult, NearbyRequest
 from middleware.auth import AuthMiddleware, get_current_user, is_internal_request, require_internal
 from middleware.security_headers import SecurityHeadersMiddleware
 from cache import get_cached_facilities, set_cached_facilities
@@ -26,6 +26,7 @@ from routers.notifications import router as notifications_router
 from routers.demo import router as demo_router
 from routers.routes import router as routes_router
 from routers.geocode import router as geocode_router
+from routers.map_plan import router as map_plan_router
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +97,7 @@ app.include_router(notifications_router)
 app.include_router(demo_router)
 app.include_router(routes_router)
 app.include_router(geocode_router)
+app.include_router(map_plan_router)
 
 
 @app.get("/metrics")
@@ -226,7 +228,7 @@ async def facilities(
     return Response(content=body, media_type="application/json", headers=headers)
 
 
-@app.get("/facilities/nearby")
+@app.get("/facilities/nearby")  # Deprecated: puts the point in the URL. Kept until no client uses it.
 async def facilities_nearby(
     lat:      float,
     lng:      float,
@@ -234,8 +236,12 @@ async def facilities_nearby(
     category: str | None = None,
     max_wait_minutes: int | None = None,
 ) -> list[NearbyFacilityResult]:
-    if demo_mode():
+    if demo_mode() or shared_tools_enabled():
         # The demo database has no PostGIS: filter the in-memory facility list instead.
+        # With the shared tools flag on, every mode uses this one path, and a cold or empty
+        # cache is reloaded first so it heals instead of answering 503 forever.
+        if shared_tools_enabled() and not await run_in_threadpool(ensure_loaded):
+            raise HTTPException(status_code=503, detail="Facilities unavailable")
         found = find_facilities_within(lat, lng, radius_m, category)
         if found is None:
             raise HTTPException(status_code=503, detail="Facilities unavailable")
@@ -258,3 +264,8 @@ async def facilities_nearby(
 
     wait_minutes = {fid: info.get("wait_minutes") for fid, info in current_wait().wait_map.items()}
     return apply_wait_filter(data, "facility_id", max_wait_minutes, wait_minutes)
+
+
+@app.post("/facilities/nearby")
+async def facilities_nearby_post(body: NearbyRequest) -> list[NearbyFacilityResult]:
+    return await facilities_nearby(body.lat, body.lng, body.radius_m, body.category, body.max_wait_minutes)

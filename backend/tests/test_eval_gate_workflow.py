@@ -49,3 +49,28 @@ def test_the_escalation_gate_runs_both_feeds_and_reports_a_failed_night() -> Non
     assert job["permissions"]["issues"] == "write"
     issue = next(s for s in steps if "issue" in s.get("name", "").lower())
     assert "schedule" in issue["if"] and "failure()" in issue["if"]
+
+
+def test_the_security_gate_is_its_own_job_with_no_secrets_and_no_dependency() -> None:
+    job = _load()["jobs"]["security-gate"]
+    assert "needs" not in job
+    assert "secrets." not in str(job)  # no repository secrets, so no provider calls
+    assert job["timeout-minutes"] == 10
+
+
+def test_the_security_gate_runs_on_every_pull_request_without_the_label() -> None:
+    assert "run-eval" not in str(_load()["jobs"]["security-gate"].get("if", ""))
+
+
+def test_the_security_gate_runs_the_attack_suite_and_reports_a_failed_night() -> None:
+    job = _load()["jobs"]["security-gate"]
+    steps = job["steps"]
+    run = next(s for s in steps if "tests/security" in s.get("run", ""))
+    assert "pytest" in run["run"] and "tee" not in run["run"]  # the suite writes its own job summary
+    assert job["permissions"]["issues"] == "write"
+    issue = next(s for s in steps if "issue" in s.get("name", "").lower())
+    assert "schedule" in issue["if"] and "failure()" in issue["if"]
+
+
+def test_the_workflow_says_the_security_gate_makes_no_provider_calls_and_needs_no_pacing() -> None:
+    assert "no provider calls" in WORKFLOW.read_text() and "no pacing" in WORKFLOW.read_text()

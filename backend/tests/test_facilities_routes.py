@@ -287,3 +287,63 @@ class TestFacilitiesNearbyDemoBranch:
             assert asyncio.run(main.facilities_nearby(lat=43.6, lng=-79.4)) == []
         within.assert_not_called()
         rpc.assert_called_once()
+
+
+class TestFacilitiesNearbyPost:
+    """POST /facilities/nearby takes the point in the JSON body so coordinates never reach a URL or access log."""
+
+    ROW = {
+        "facility_id": "a", "facility_name": "Test Hospital", "category": "hospital", "address": "1 Main St",
+        "phone": None, "is_operational": True, "distance_m": 100,
+        "eta_walk_min": 1, "eta_transit_min": 1, "eta_drive_min": 1,
+    }
+
+    def _post(self, body: dict | None = None, params: dict | None = None):
+        with patch("main.demo_mode", return_value=True), \
+             patch("main.find_facilities_within", return_value=[self.ROW]) as found, \
+             patch("main.current_wait", return_value=_snap({})), \
+             patch("main.wait_cache.refresh_once"):
+            with TestClient(main.app) as client:
+                resp = client.post("/facilities/nearby", json=body, params=params)
+        return resp, found
+
+    def test_body_fields_reach_the_search(self):
+        resp, found = self._post({"lat": 43.6, "lng": -79.4, "radius_m": 3000, "category": "hospital"})
+
+        assert resp.status_code == 200
+        assert resp.json()[0]["facility_id"] == "a"
+        found.assert_called_once_with(43.6, -79.4, 3000, "hospital")
+
+    def test_radius_defaults_to_5000(self):
+        _, found = self._post({"lat": 43.6, "lng": -79.4})
+
+        found.assert_called_once_with(43.6, -79.4, 5000, None)
+
+    def test_max_wait_minutes_filters_results(self):
+        with patch("main.demo_mode", return_value=True), \
+             patch("main.find_facilities_within", return_value=[{**self.ROW, "facility_id": "a"}, {**self.ROW, "facility_id": "b"}]), \
+             patch("main.current_wait", return_value=_snap(_info(a=10, b=999))), \
+             patch("main.wait_cache.refresh_once"):
+            with TestClient(main.app) as client:
+                resp = client.post("/facilities/nearby", json={"lat": 43.6, "lng": -79.4, "max_wait_minutes": 30})
+
+        assert [r["facility_id"] for r in resp.json()] == ["a"]
+
+    @pytest.mark.parametrize("body", [
+        {"lat": 91, "lng": -79.4},
+        {"lat": 43.6, "lng": 181},
+        {"lat": 43.6, "lng": -79.4, "radius_m": 0},
+        {"lat": 43.6, "lng": -79.4, "category": "pharmacy"},
+        {"lat": 43.6},
+    ])
+    def test_invalid_body_is_422(self, body):
+        resp, found = self._post(body)
+
+        assert resp.status_code == 422
+        found.assert_not_called()
+
+    def test_coordinates_in_the_query_string_are_not_accepted(self):
+        resp, found = self._post(body=None, params={"lat": 43.6, "lng": -79.4})
+
+        assert resp.status_code == 422
+        found.assert_not_called()

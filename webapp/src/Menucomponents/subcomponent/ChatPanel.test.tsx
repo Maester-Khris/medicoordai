@@ -46,8 +46,9 @@ const onNewConversation = vi.fn()
 const onSwitchConversation = vi.fn()
 let cache: ConversationsCache | null = null
 let createSession: () => Promise<Session | null> = async () => SESSION
+let prefill: { text: string; id: number } | null = null
 
-function draw(busyUntil: number | null): void {
+function draw(busyUntil: number | null, geo: { coords: { lat: number; lng: number } | null; permission: PermissionState } = { coords: COORDS, permission: 'granted' }): void {
   act(() => root!.render(
     <ChatPanel
       user={{ id: 'g1', email: undefined }}
@@ -55,7 +56,7 @@ function draw(busyUntil: number | null): void {
       sendMessage={sendMessage}
       createSession={createSession}
       loadOlderMessages={async () => []}
-      geo={{ coords: COORDS, requestOnce: async () => COORDS, permission: 'granted' }}
+      geo={{ coords: geo.coords, requestOnce: async () => geo.coords, permission: geo.permission }}
       profile={null}
       triage={TRIAGE_OFF}
       onTriageResult={onTriageResult}
@@ -64,6 +65,7 @@ function draw(busyUntil: number | null): void {
       onNewConversation={onNewConversation}
       onSwitchConversation={onSwitchConversation}
       busyUntil={busyUntil}
+      prefill={prefill}
     />,
   ))
 }
@@ -86,7 +88,7 @@ async function startWith(el: HTMLElement, first: ChatMessageResponse): Promise<v
   await flush()
 }
 
-beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); sendMessage.mockReset(); onTriageResult.mockClear(); onNewConversation.mockClear(); onSwitchConversation.mockClear(); cache = null; createSession = async () => SESSION })
+beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); sendMessage.mockReset(); onTriageResult.mockClear(); onNewConversation.mockClear(); onSwitchConversation.mockClear(); cache = null; createSession = async () => SESSION; prefill = null })
 afterEach(() => {
   act(() => root?.unmount())
   host?.remove()
@@ -317,5 +319,37 @@ describe('ChatPanel past conversations', () => {
     expect(el.textContent).toContain('older question')
     expect(el.textContent).not.toContain('Go to the clinic.')
     expect(onTriageResult).not.toHaveBeenCalled()
+  })
+})
+
+describe('ChatPanel prefill', () => {
+  it('puts the text from the map bar in the box without sending it', () => {
+    const el = mount()
+    prefill = { text: 'crushing chest pain', id: 1 }
+    draw(null)
+    expect(el.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('crushing chest pain')
+    expect(sendMessage).not.toHaveBeenCalled()
+  })
+
+  it('a second prefill replaces the first', () => {
+    const el = mount()
+    prefill = { text: 'first', id: 1 }
+    draw(null)
+    prefill = { text: 'second', id: 2 }
+    draw(null)
+    expect(el.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('second')
+  })
+
+  it('says_location_synced_only_when_there_are_coordinates', () => {
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    draw(null, { coords: null, permission: 'prompt' })
+    expect(host.textContent).not.toContain('Location synced')
+    expect(host.textContent).toContain('Secure')
+    act(() => root!.unmount())
+    root = createRoot(host)
+    draw(null)
+    expect(host.textContent).toContain('Location synced')
   })
 })

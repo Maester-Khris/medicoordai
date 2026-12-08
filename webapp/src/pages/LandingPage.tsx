@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'motion/react'
 import { LoginModal } from '../components/auth/LoginModal'
@@ -6,15 +6,10 @@ import { useAuth } from '../auth/useAuth'
 import { useConfig } from '../hooks/useConfig'
 import { useDocumentHead } from '../hooks/useDocumentHead'
 import { loadAnalytics } from '../lib/analytics'
-import { HeroMap3D } from '../components/landing/heroMap3d/HeroMap3D'
-import { LookupBox } from '../components/landing/LookupBox'
+import { HybridHero } from '../components/landing/hybridHero/HybridHero'
 import {
-  MagnifyingGlass,
-  Command,
-  CircleNotch,
   Sparkle,
   ArrowRight,
-  MapPin,
   Check,
   Info,
   CaretDown,
@@ -22,19 +17,6 @@ import {
   Stethoscope,
   TrafficSign
 } from '@phosphor-icons/react'
-
-const PLACEHOLDERS = [
-  "Pediatrician open past 7pm nearby",
-  "Urgent care clinic for deep cut",
-  "Nearest ER with low wait time",
-  "Diagnostic lab with rapid PCR testing"
-]
-
-const SAMPLE_CHIPS = [
-  { text: "Pediatrician open past 7pm", query: "Pediatrician open past 7pm nearby" },
-  { text: "Urgent care for cut", query: "Urgent care clinic for deep cut" },
-  { text: "Nearest ER", query: "Nearest ER with low wait time" }
-]
 
 // Shared by the "How it works" section and its HowTo schema below — one source of truth.
 const HOW_IT_WORKS_STEPS = [
@@ -68,7 +50,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Where does MediCoord AI work?",
-    a: "MediCoord AI currently covers Toronto, Ontario, routing patients across the city's hospitals, urgent care clinics, and walk-in facilities using real Canadian public health data."
+    a: "MediCoord AI currently covers Toronto, Ontario, routing patients across the city's hospitals, community care services and residential care using real Canadian public health data."
   },
   {
     q: "Is my symptom description stored?",
@@ -85,8 +67,6 @@ const FAQ_ITEMS = [
 ] as const
 
 type CookieSettings = { zoom: boolean; history: boolean; analytics: boolean }
-// Hidden until the LLM text-to-map navigation lands (see the comment above the block it guards).
-const SHOW_OMNI_INPUT: boolean = false
 
 const COOKIE_CONSENT_KEY = 'medicoord_cookie_consent'
 
@@ -114,17 +94,6 @@ export default function LandingPage() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [modalTab, setModalTab] = useState<'signin' | 'signup'>('signin')
 
-  // Search/Intent simulation states
-  const [searchQuery, setSearchQuery] = useState('')
-  const [placeholderIndex, setPlaceholderIndex] = useState(0)
-  const [isCommandMenuOpen, setIsCommandMenuOpen] = useState(false)
-  const [selectedCommandIndex, setSelectedCommandIndex] = useState(0)
-  
-  const [isTyping, setIsTyping] = useState(false)
-  const [isParsing, setIsParsing] = useState(false)
-  const [parsedIntents, setParsedIntents] = useState<string[]>([])
-  const [parseComplete, setParseComplete] = useState(false)
-
   // Cookie Controller states — synchronous lazy initializer (matches
   // cookieSettings below) so the decision is made in the first render pass,
   // not a post-mount effect: keeps prerendered HTML and hydration in sync.
@@ -144,119 +113,8 @@ export default function LandingPage() {
     if (cookieSettings.analytics) loadAnalytics()
   }, [cookieSettings.analytics])
 
-  const typingTimerRef = useRef<NodeJS.Timeout | null>(null)
-
-  // Cycling placeholder text when not typing or searching
-  useEffect(() => {
-    if (searchQuery || isTyping || isParsing) return
-    const interval = setInterval(() => {
-      setPlaceholderIndex((prev) => (prev + 1) % PLACEHOLDERS.length)
-    }, 3500)
-    return () => clearInterval(interval)
-  }, [searchQuery, isTyping, isParsing])
-
-  // Key listeners for command menu (Ctrl+K / Cmd+K)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
-        e.preventDefault()
-        setIsCommandMenuOpen((prev) => !prev)
-      } else if (e.key === 'Escape') {
-        setIsCommandMenuOpen(false)
-      } else if (isCommandMenuOpen) {
-        if (e.key === 'ArrowDown') {
-          e.preventDefault()
-          setSelectedCommandIndex((prev) => (prev + 1) % 4)
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault()
-          setSelectedCommandIndex((prev) => (prev - 1 + 4) % 4)
-        } else if (e.key === 'Enter') {
-          e.preventDefault()
-          handleSelectCommand(selectedCommandIndex)
-        }
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isCommandMenuOpen, selectedCommandIndex])
-
   const openSignIn = () => { setModalTab('signin'); setIsModalOpen(true) }
   const openSignUp = () => { setModalTab('signup'); setIsModalOpen(true) }
-
-  // Search Demo typing simulator
-  const runSearchDemo = (targetQuery: string) => {
-    setIsCommandMenuOpen(false)
-    if (typingTimerRef.current) clearInterval(typingTimerRef.current)
-    
-    setSearchQuery('')
-    setParsedIntents([])
-    setIsParsing(false)
-    setParseComplete(false)
-    setIsTyping(true)
-
-    let currentCharIndex = 0
-    typingTimerRef.current = setInterval(() => {
-      if (currentCharIndex < targetQuery.length) {
-        setSearchQuery(targetQuery.substring(0, currentCharIndex + 1))
-        currentCharIndex++
-      } else {
-        if (typingTimerRef.current) clearInterval(typingTimerRef.current)
-        setIsTyping(false)
-        setIsParsing(true)
-        
-        // Simulate step-by-step agent intent extraction
-        setTimeout(() => {
-          const tags = ['[Intent: Find Care]']
-          if (targetQuery.toLowerCase().includes('pediatrician')) {
-            tags.push('[Specialty: Pediatrics]')
-          } else if (targetQuery.toLowerCase().includes('cut')) {
-            tags.push('[Triage: Wound Care]')
-          } else if (targetQuery.toLowerCase().includes('er')) {
-            tags.push('[Triage: Emergent]')
-          }
-          setParsedIntents([...tags])
-        }, 600)
-
-        setTimeout(() => {
-          const tags = ['[Intent: Find Care]']
-          if (targetQuery.toLowerCase().includes('pediatrician')) {
-            tags.push('[Specialty: Pediatrics]')
-            tags.push('[Constraint: Open Post-19:00]')
-          } else if (targetQuery.toLowerCase().includes('cut')) {
-            tags.push('[Triage: Wound Care]')
-            tags.push('[Facility: Urgent Care]')
-          } else if (targetQuery.toLowerCase().includes('er')) {
-            tags.push('[Triage: Emergent]')
-            tags.push('[Constraint: Low Wait Queue]')
-          } else {
-            tags.push('[Constraint: Nearest Location]')
-          }
-          setParsedIntents([...tags])
-        }, 1200)
-
-        setTimeout(() => {
-          setIsParsing(false)
-          setParseComplete(true)
-        }, 2000)
-      }
-    }, 40)
-  }
-
-  const handleSelectCommand = (index: number) => {
-    const commands = [
-      "Pediatrician open past 7pm nearby",
-      "Urgent care clinic for deep cut",
-      "Nearest ER with low wait time",
-      "Diagnostic lab with rapid PCR testing"
-    ]
-    runSearchDemo(commands[index])
-  }
-
-  const handleFormSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!searchQuery) return
-    runSearchDemo(searchQuery)
-  }
 
   return (
     <div className="bg-[#061219] min-h-screen relative flex flex-col font-static overflow-x-hidden select-none text-[#E2F1F5] selection:bg-[#48F6C1]/30">
@@ -297,222 +155,9 @@ export default function LandingPage() {
         </div>
       </header>
 
-      {/* Main Container: Split Hero section */}
-      <main className="flex-1 w-full flex items-center justify-center relative overflow-hidden">
-        <div className="max-w-7xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 px-6 py-12 lg:py-20 items-center">
-          
-          {/* Left Column: Command & Input Workspace */}
-          <div className="lg:col-span-5 flex flex-col gap-6 relative z-20">
-            <div className="inline-flex items-center self-start gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#00D2FF]/10 text-[#00D2FF] border border-[#00D2FF]/20 tracking-wider uppercase">
-              <Sparkle className="w-3.5 h-3.5" weight="fill" />
-              AI Health Routing · Toronto
-            </div>
-
-            <h1 className="text-display-md lg:text-[56px] text-white leading-[1.05] tracking-tight font-extrabold">
-              Know where <br/>
-              to go, <br/>
-              before you go.
-            </h1>
-
-            <p className="text-body-md text-[#85A4B1] max-w-lg leading-relaxed">
-              Describe your symptoms. We'll find the nearest clinic, urgent care, or ER that can help, with real wait times and directions.
-            </p>
-
-            {/* Entry to the app, where visitors try the chat and the map. */}
-            <div className="flex flex-wrap items-center gap-3 mt-2">
-              <button
-                onClick={() => navigate('/app')}
-                className="inline-flex items-center gap-2 h-12 px-6 text-label-md font-semibold text-[#061219] rounded-xl bg-[#48F6C1] hover:bg-[#3ce0ad] shadow-sm transition-all duration-250 cursor-pointer active:scale-95"
-              >
-                Try it free
-                <ArrowRight className="w-4 h-4" weight="bold" />
-              </button>
-              <button
-                onClick={() => navigate('/app')}
-                className="inline-flex items-center gap-2 h-12 px-5 text-label-md font-medium text-[#E2F1F5] rounded-xl border border-[#1C4659]/65 bg-[#0A1D27]/60 hover:bg-[#0A1D27]/90 hover:border-[#48F6C1]/40 hover:text-[#48F6C1] transition-all duration-250 cursor-pointer active:scale-95"
-              >
-                <MapPin className="w-4 h-4" />
-                Go to the map
-              </button>
-            </div>
-
-            {config.lookup_enabled && <LookupBox />}
-
-            {/* Hidden until the LLM text-to-map navigation lands: the omni-input, its command menu, the
-                sample-query chips and the parse preview. Set SHOW_OMNI_INPUT to true to restore. It is not a
-                block comment because the block holds JSX comments of its own, and tsconfig's
-                noUnusedLocals would flag the state and handlers only this block uses. */}
-            {SHOW_OMNI_INPUT && (
-            <div className="relative w-full max-w-lg mt-2">
-              <form onSubmit={handleFormSubmit} className="relative z-20">
-                <div className="flex items-center w-full h-14 pl-4 pr-2.5 rounded-xl border border-[#1C4659]/65 bg-[#0A1D27]/90 backdrop-blur-xl shadow-lg focus-within:border-[#48F6C1] focus-within:ring-2 focus-within:ring-[#48F6C1]/10 transition-all duration-300">
-                  <MagnifyingGlass className="w-5 h-5 text-[#7AA0B0] flex-none mr-2.5" />
-                  
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => {
-                      setSearchQuery(e.target.value)
-                      setParseComplete(false)
-                    }}
-                    placeholder={PLACEHOLDERS[placeholderIndex]}
-                    disabled={isTyping}
-                    className="flex-1 h-full bg-transparent text-white placeholder-[#7AA0B0]/60 outline-none text-body-md"
-                  />
-
-                  {/* Inline Command indicator */}
-                  <button
-                    type="button"
-                    onClick={() => setIsCommandMenuOpen((prev) => !prev)}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#1C4659]/60 bg-[#0A1D27]/40 text-xs font-mono text-[#7AA0B0] hover:bg-[#0A1D27]/90 hover:text-white transition-colors"
-                  >
-                    <Command className="w-3 h-3" />
-                    <span>K</span>
-                  </button>
-
-                  <button
-                    type="submit"
-                    className="ml-2.5 h-9 px-4 text-label-md font-semibold text-[#061219] rounded-lg bg-[#48F6C1] hover:bg-[#3ce0ad] shadow-sm transition-all duration-250 cursor-pointer active:scale-95"
-                  >
-                    Parse
-                  </button>
-                </div>
-              </form>
-
-              {/* Command Menu Dropdown */}
-              <AnimatePresence>
-                {isCommandMenuOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 2 }}
-                    exit={{ opacity: 0, y: 6 }}
-                    className="absolute left-0 right-0 top-full mt-1.5 z-30 rounded-xl border border-[#1A3F4F] bg-[#0A1D27] shadow-2xl p-2.5 text-[#E2F1F5]"
-                  >
-                    <div className="px-2.5 py-1.5 text-[11px] font-mono text-[#7AA0B0] uppercase tracking-wider border-b border-[#1C4659]/40 mb-1.5 flex items-center justify-between">
-                      <span>Quick Intents Command Menu</span>
-                      <span>ESC to close · ↑↓ to navigate</span>
-                    </div>
-                    <div className="flex flex-col gap-0.5">
-                      {[
-                        { label: "🚑 Locate Nearest ER Emergency Room", desc: "Instantly checks wait times and routing" },
-                        { label: "🩺 Search Pediatrician Nearby", desc: "Filters for pediatric specialty open after hours" },
-                        { label: "🩹 Route Urgent Care for Deep Cut", desc: "Finds clinic equipped for lacerations" },
-                        { label: "🧪 Locate Diagnostic Lab (PCR)", desc: "Finds labs with rapid PCR processing" }
-                      ].map((cmd, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => handleSelectCommand(idx)}
-                          className={`w-full text-left px-3 py-2 rounded-lg flex flex-col text-body-md transition-colors ${
-                            selectedCommandIndex === idx ? 'bg-[#132E3C] border-l-2 border-[#48F6C1] pl-2.5' : 'hover:bg-[#132E3C]/40'
-                          }`}
-                        >
-                          <span className="font-semibold text-white text-sm">{cmd.label}</span>
-                          <span className="text-xs text-[#7AA0B0]">{cmd.desc}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              {/* Sample Queries Chips */}
-              <div className="flex flex-wrap gap-2 mt-3.5">
-                <span className="text-xs text-[#7AA0B0] self-center mr-1">Try:</span>
-                {SAMPLE_CHIPS.map((chip, i) => (
-                  <button
-                    key={i}
-                    onClick={() => runSearchDemo(chip.query)}
-                    className="px-3 py-1 rounded-full text-xs border border-[#1C4659]/60 bg-[#0A1D27]/40 text-[#7AA0B0] hover:bg-[#0A1D27]/90 hover:text-[#48F6C1] hover:border-[#48F6C1]/40 shadow-sm transition-all duration-200 cursor-pointer"
-                  >
-                    {chip.text}
-                  </button>
-                ))}
-              </div>
-
-              {/* Asynchronous Streaming Preview Box */}
-              <AnimatePresence>
-                {(isTyping || isParsing || parsedIntents.length > 0 || parseComplete) && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: 10 }}
-                    className="mt-5 w-full rounded-xl border border-[#1C4659]/60 bg-[#0A1D27]/95 shadow-xl p-5 flex flex-col gap-3 relative overflow-hidden"
-                  >
-                    {/* Header line */}
-                    <div className="flex items-center justify-between border-b border-[#1C4659]/40 pb-2.5">
-                      <div className="flex items-center gap-2">
-                        <div className="w-2.5 h-2.5 rounded-full bg-[#48F6C1] animate-pulse" />
-                        <span className="text-xs font-mono font-bold text-white uppercase tracking-wider">Checking availability...</span>
-                      </div>
-                      {parseComplete && (
-                        <span className="text-xs font-semibold text-[#48F6C1] bg-[#48F6C1]/10 px-2 py-0.5 rounded-md flex items-center gap-1 border border-[#48F6C1]/20">
-                          <Check className="w-3.5 h-3.5" /> Checked
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Simulation stream details */}
-                    <div className="flex flex-col gap-2 min-h-24">
-                      {isTyping && (
-                        <p className="text-xs font-mono text-[#7AA0B0] italic">Typing search prompt...</p>
-                      )}
-                      
-                      {isParsing && (
-                        <div className="flex items-center gap-2 text-xs font-mono text-white">
-                          <CircleNotch className="w-4 h-4 text-[#48F6C1] animate-spin" />
-                          <span>Checking nearby clinics, urgent cares, and wait times...</span>
-                        </div>
-                      )}
-
-                      {/* Displaying extracted chips */}
-                      <div className="flex flex-wrap gap-2.5 mt-1">
-                        {parsedIntents.map((tag, idx) => (
-                          <motion.span
-                            key={idx}
-                            initial={{ scale: 0.85, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            className="px-2.5 py-1 rounded bg-[#132E3C] text-[11px] font-mono font-bold text-[#48F6C1] border border-[#1C4659]/60"
-                          >
-                            {tag}
-                          </motion.span>
-                        ))}
-                      </div>
-
-                      {parseComplete && (
-                        <motion.div
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          className="flex flex-col gap-2.5 mt-2"
-                        >
-                          <p className="text-xs text-[#85A4B1] leading-relaxed">
-                            Found nearby facilities matching your situation. Results are ready in MediCoord AI.
-                          </p>
-                          <button
-                            onClick={() => navigate('/app')}
-                            className="self-start inline-flex items-center gap-1.5 px-4.5 py-2 text-xs font-bold text-[#061219] bg-[#48F6C1] hover:bg-[#3ce0ad] rounded-lg shadow-sm transition-all duration-200 active:scale-95 cursor-pointer"
-                          >
-                            Open MediCoord AI
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
-                        </motion.div>
-                      )}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-            )}
-          </div>
-
-          {/* Right Column: Live 3D map card (HeroMap3D) */}
-          <div className="lg:col-span-7 flex justify-center items-center relative min-h-[500px] lg:min-h-[640px] w-full">
-            <div className="relative w-full h-[540px] lg:h-[620px]">
-              <HeroMap3D />
-            </div>
-          </div>
-
-        </div>
+      {/* Main Container: Option 2 Hybrid Toronto Dusk Hero */}
+      <main className="w-full relative">
+        <HybridHero lookupEnabled={config.lookup_enabled} />
       </main>
 
       {/* Strategic Positioning & Technical Edge Section */}
@@ -856,11 +501,11 @@ export default function LandingPage() {
       <AnimatePresence>
         {cookieBannerOpen && (
           <motion.div
-            initial={{ opacity: 0, y: 30, x: '-50%' }}
-            animate={{ opacity: 1, y: 0, x: '-50%' }}
-            exit={{ opacity: 0, y: 30, x: '-50%' }}
-            transition={{ duration: 0.8 }}
-            className="fixed bottom-16 left-1/2 z-40 w-[92%] max-w-xl bg-[#0A1D27]/95 backdrop-blur-2xl border border-[#1C4659]/80 rounded-2xl shadow-2xl flex flex-col p-4.5 gap-3.5 transition-all text-[#E2F1F5]"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 20 }}
+            transition={{ duration: 0.35 }}
+            className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 sm:w-[440px] z-40 bg-[#0A1D27]/98 backdrop-blur-2xl border border-[#1C4659]/80 rounded-2xl shadow-2xl flex flex-col p-4 gap-3 transition-all text-[#E2F1F5]"
           >
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3">

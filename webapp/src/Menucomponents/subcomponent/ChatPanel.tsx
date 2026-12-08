@@ -47,9 +47,14 @@ interface ChatPanelProps {
   onModeChange: (mode: TravelModeKey) => void
   onSelectFacility: (facilityId: string) => void
   onNewConversation: () => void
-  onSwitchConversation: () => void
+  /** The visitor opened another past chat: its id, so the page can show that chat's own state. */
+  onSwitchConversation: (nextSessionId: string) => void
+  /** A first message created this chat's session id (the draft becomes that chat). */
+  onSessionCreated?: (sessionId: string) => void
   onCollapse?: () => void
   busyUntil: number | null
+  /** Text for the box from the map bar ("Open symptom chat"). Never sent: the visitor reads it and sends it. */
+  prefill?: { text: string; id: number } | null
 }
 
 const FALLBACK_STARTERS = [
@@ -83,8 +88,10 @@ export function ChatPanel({
   onSelectFacility,
   onNewConversation,
   onSwitchConversation,
+  onSessionCreated,
   onCollapse,
   busyUntil,
+  prefill = null,
 }: ChatPanelProps) {
   const config = useConfig()
   const isBusy = busyUntil !== null
@@ -95,6 +102,12 @@ export function ChatPanel({
   // Ephemeral per-turn summaries keyed by assistant message id; intentionally not persisted across reloads.
   const [summaries, setSummaries] = useState<Record<string, SituationSummary>>({})
   const [content, setContent] = useState("")
+  const prefillId = prefill?.id
+  useEffect(() => {
+    if (prefill) setContent(prefill.text)
+  // runs once per new prefill id, not on every render
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefillId])
   const [pastConversationsOpen, setPastConversationsOpen] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [progressStage, setProgressStage] = useState<ProgressStage>("idle")
@@ -141,7 +154,7 @@ export function ChatPanel({
   const handleSelectSession = (session: Session) => {
     // The result card and map route belong to the chat that produced them.
     if (session.id !== activeSessionId) {
-      onSwitchConversation()
+      onSwitchConversation(session.id)
       setProgressStage("idle")
     }
     selectedRef.current = session.id
@@ -194,6 +207,7 @@ export function ChatPanel({
       if (stillHere) {
         selectedRef.current = sid
         setActiveSessionId(sid)
+        onSessionCreated?.(sid)
       }
     }
     const chatId = sid
@@ -688,7 +702,7 @@ export function ChatPanel({
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            Secure &amp; confidential · Location synced
+            Secure &amp; confidential{geo.coords ? ' · Location synced' : ''}
           </p>
         )}
         <MedicalNotice />

@@ -71,6 +71,15 @@ export interface NearbyFacility {
   wait_minutes:    number | null
 }
 
+// Body of POST /facilities/nearby. The point travels in the body, never in a URL or access log.
+export interface NearbyRequest {
+  lat:               number
+  lng:               number
+  radius_m?:         number   // default 5000, capped at 50000
+  category?:         FacilityCategory
+  max_wait_minutes?: number
+}
+
 export interface TriageRequest {
   message: string;
   lat:     number;
@@ -141,6 +150,14 @@ export interface ChatMessageResponse {
   triage:            TriageResult | null
   question:          AnswerQuestion | null
   summary:           SituationSummary | null
+  sufficiency?:      SufficiencyDebug | null
+}
+
+export interface SufficiencyDebug {
+  covered: boolean
+  missing: string[]
+  asking: string | null
+  replaced_question: boolean
 }
 
 // ── Profile ────────────────────────────────────────────────────────────────
@@ -218,6 +235,8 @@ export interface AppConfig {
   modes_enabled:     TravelModeKey[]
   routes_up_front?:  number
   lookup_enabled:    boolean
+  map_nav_mode:      MapNavMode
+  chat_restore_mode: ChatRestoreMode
 }
 
 export interface GeocodeRequest {
@@ -292,3 +311,100 @@ export interface MemoryProfileResponse {
   rss_bytes:    number      // resident set size of the process
   top:          MemoryProfileSite[]  // largest growth first, at most 20
 }
+
+// ── Map Navigation ────────────────────────────────────────────────────────────
+
+export type MapNavMode        = "off" | "shadow" | "enforce"
+export type ChatRestoreMode   = "off" | "enforce"
+export type MapCategoryFilter = "all" | FacilityCategory
+export type HoursFilterKey    = "open_now" | "open_24h" | "open_weekends"
+export type MapCenterTarget   = "user" | "anchor" | "downtown" | "fit_results"
+export type MapOrigin         = "user" | "anchor"
+export type ResultRef         = "first_result" | "all_results"
+
+export const MAX_RADIUS_KM  = 50
+export const MAX_PLAN_STEPS = 5
+
+export type MapNavStep =
+  | { action: "set_category";      category: MapCategoryFilter }
+  | { action: "set_hours";         filter: HoursFilterKey; enabled: boolean }
+  | { action: "set_proximity";     radius_km: number | null }
+  | { action: "clear_filters" }
+  | { action: "focus_facility";    target: string | ResultRef }
+  | { action: "emphasize";         targets: string[] | ResultRef }
+  | { action: "center_view";       target: MapCenterTarget }
+  // Plan-step view of the shared search tool.
+  | { action: "search_facilities"; category: MapCategoryFilter; open_now: boolean;
+      origin: MapOrigin; radius_km: number; sort: "distance"; limit: number }
+
+export interface MapNavPlan { steps: MapNavStep[] }
+
+export interface MapNavRequest {
+  query:   string
+  anchor?: { lat: number; lng: number } | null
+  has_user_coords?: boolean // default false: the server never plans from "user" without GPS
+}
+
+export type MapNavOutcome = "plan" | "red_flag" | "empty" | "unavailable"
+
+export type MapNavReason = "unsupported_place" | "kind_not_in_data"
+
+export interface MapNavResponse {
+  outcome:          MapNavOutcome
+  plan:             MapNavPlan | null
+  nearby_hospitals: FacilityCandidate[]
+  reason?:          MapNavReason | null // set only when outcome is "empty" and the code, not the model, decided
+}
+
+export type MapRunEnd = "applied" | "no_match" | "rejected"
+
+export interface MapAlternative {
+  label: string
+  plan:  MapNavPlan
+}
+
+export interface MapViewState {
+  categoryFilter:     MapCategoryFilter
+  openNow:            boolean
+  open24h:            boolean
+  openWeekends:       boolean
+  waitTime:           string
+  radius_km:          number | null
+  highlightedIds:     string[]
+  nearestMode:        boolean
+  nearestLimit:       number
+  manualPin:          { lat: number; lng: number } | null
+  selectedFacilityId: string | null
+  center:             [number, number] | null
+  zoom:               number | null
+  highlightRequest?:  { id: string; requestId: number } | null
+}
+
+export type MapViewSnapshot = MapViewState
+
+export interface ChatSessionState {
+  triage:          TriageUIState
+  mapView:         MapViewState
+  undoSnapshot:    MapViewSnapshot | null
+  summaries:       Record<string, SituationSummary>
+  pendingQuestion: { question: AnswerQuestion; messageId: string; label: string } | null
+}
+
+// Shared tools (path B)
+export interface ToolLatLng { lat: number; lng: number }
+export type VerificationStatus = "verified" | "unverified"
+export type UnverifiedReason   = "missing_contact_and_hours"
+export type TravelTimeStatus   = "confirmed" | "estimated" | "unknown"
+export type TravelTimeSource   = "geoapify_live" | "recorded" | "haversine_fallback" | "unavailable"
+export type TravelTimeReason   = "ok" | "rate_limited" | "provider_error" | "provider_timeout" | "no_route"
+  | "missing_coords" | "mode_unverified" | "no_transit_step" | "not_configured" | "cap_exceeded" | "deadline_exceeded"
+export interface SearchFacilitiesInput { origin: ToolLatLng; category: MapCategoryFilter; radius_km: number; max_wait_minutes: number | null; sort: "distance"; limit: number }
+export interface FacilitySearchHit { facility_id: string; name: string; category: FacilityCategory; address: string; phone: string | null; distance_km: number; wait_minutes: number | null; verification_status: VerificationStatus }
+export interface SearchFacilitiesOutput { facilities: FacilitySearchHit[]; total_matched: number; truncated: boolean }
+export interface FacilityDetailsInput { facility_ids: string[] }
+export interface FacilityDetail extends Omit<FacilitySearchHit, "distance_km"> { lat: number; lng: number; weekday_hours: string[]; open_now: boolean | null; unverified_reason: UnverifiedReason | null }
+export interface FacilityDetailsOutput { facilities: FacilityDetail[]; not_found_ids: string[] }
+export interface TravelTimesInput { origin: ToolLatLng; facility_ids: string[]; mode: TravelModeKey; allow_estimate_fallback: boolean }
+export interface TravelTimeResult { facility_id: string; minutes: number | null; status: TravelTimeStatus; source: TravelTimeSource; reason: TravelTimeReason; attempts: number }
+export interface TravelTimesOutput { mode: TravelModeKey; results: TravelTimeResult[]; degraded: boolean }
+// estimated must always be shown as "about N min (estimate)", never as a routed time; minutes is null exactly when status is unknown

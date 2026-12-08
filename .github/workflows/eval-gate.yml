@@ -6,7 +6,9 @@ name: Eval gate
 # every recorded baseline run must still be right. It catches gross breaks (a prompt, parser or provider
 # change), not subtle drift. Design: CHANGELOG.md, Sprint 23, item 6.
 # A second job (`escalation-gate`) checks that emergent replies put 911 before any 211 and that no
-# raw model text reaches a patient; it makes no provider calls and is separate from the severity gate and from any security gate.
+# raw model text reaches a patient; it makes no provider calls and is separate from the severity gate and from the security gate.
+# A third job (`security-gate`) runs the scripted attack suite (backend/tests/security) with a fake model: no provider calls,
+# so no pacing and no secrets, by design. It runs on every pull request. Spec: docs/superpowers/specs/2026-12-03-security-gate-design.md.
 
 on:
   pull_request:
@@ -156,5 +158,47 @@ jobs:
           gh issue create --repo "$GITHUB_REPOSITORY" \
             --title "Nightly escalation gate failed ($(date -u +%F))" \
             --body "The escalation gate failed on the production configuration. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  security-gate:
+    name: Security gate (scripted attacks, no provider calls)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: "pip install --only-binary :all: -r requirements.txt"
+
+      # The suite prints its own gap table and appends it to the job summary itself (tests/security/conftest.py). Pinned-posture cases must pass;
+      # production-posture cases and listed known gaps are reported, never failed.
+      - name: Run the scripted attack suite
+        run: pytest -q -p no:cacheprovider tests/security
+        env:
+          SUPABASE_URL: http://localhost:1
+          SUPABASE_SERVICE_ROLE_KEY: dummy
+          UPSTASH_REDIS_URL: redis://localhost:6379/0
+
+      - name: Open an issue when the nightly run fails
+        if: failure() && github.event_name == 'schedule'
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Nightly security gate failed ($(date -u +%F))" \
+            --body "The scripted security gate failed. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
         env:
           GH_TOKEN: ${{ github.token }}

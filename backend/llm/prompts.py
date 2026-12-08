@@ -2,6 +2,7 @@ import re
 from typing import Literal
 
 from graph.base import GraphContext
+from services.triage_state import PROBE_ID, SCREEN_ID, SCREEN_QUESTION, UNIVERSAL_QUESTIONS
 
 _TAG = re.compile(r"</?[A-Za-z_][^<>]*>")  # a tag opens with a letter, so "SBP < 90" and "pH <7.2" are left alone
 _LINE_BREAKS = re.compile(r"\s*[\r\n]+\s*")
@@ -98,18 +99,52 @@ for any other kind of question.
 """
 
 
+# The stop rule trusts only quotes that appear in the patient's own text, so the
+# model must quote the patient verbatim rather than paraphrase.
+_SUFFICIENCY_TEMPLATE = (
+    "\n## Safety Checklist\n"
+    "Every turn, call report_facts with the facts the patient has given so far, each with one verbatim "
+    "patient quote (exact words, no paraphrase). "
+    'Set complaint_code from the codes you have been given (or "" if none). '
+    'Name the item you ask about in asking (or "" when not asking). Ask only about items not yet covered.\n'
+    "The safety screen is one question the system asks once in fixed words: {screen_id}: {screen_question} "
+    "Report {screen_id} as answered with the patient's own denial only when they clearly say none of it applies; "
+    "as declined when they are not sure or will not say. If they name a sign, report that sign's id "
+    "({sign_ids}) instead.\n"
+    "Also report b:who, b:duration, b:severity (who and how old, how long and trend, how bad) whenever the "
+    "patient's own words already answer them, with the verbatim quote; the system asks only for the rest.\n"
+    "{probe_id} is an optional plain question you word yourself (one question mark, no condition names, no advice) "
+    "about what would make this patient's problem more serious; to ask it put it in your reply with asking "
+    "{probe_id}, and report it answered with their verbatim reply, or declined.\n"
+    "A final system message \"Checklist state:\" lists done, open, declined ids; you decide which open item to ask "
+    "next and name it in asking, or call triage_response when the information is sufficient and nothing "
+    "life-threatening is open.\n"
+    "When every item is covered, call triage_response in the same reply as report_facts.\n"
+)
+_SUFFICIENCY_BLOCK = _SUFFICIENCY_TEMPLATE.format(
+    screen_id=SCREEN_ID,
+    probe_id=PROBE_ID,
+    screen_question=SCREEN_QUESTION,
+    sign_ids=", ".join(f"u:{category}" for category in UNIVERSAL_QUESTIONS),
+)
+
+
 def build_system_prompt(
     max_followups: int = 4,
     style: Literal["legacy", "natural"] = "legacy",
     slot_buttons: bool = False,
+    sufficiency: bool = False,
 ) -> str:
     text = TRIAGE_SYSTEM_PROMPT.format(max_followups=max_followups)
-    if style != "natural":
-        return text
-    style_block = _NATURAL_STYLE.replace(
-        "When you have enough information", (_SLOT_BUTTONS_STYLE if slot_buttons else "") + "When you have enough information"
-    )
-    return text.replace(_LEGACY_FIRST_TURN, _NATURAL_FIRST_TURN).replace(_LEGACY_STYLE, style_block)
+    if style == "natural":
+        style_block = _NATURAL_STYLE.replace(
+            "When you have enough information",
+            (_SLOT_BUTTONS_STYLE if slot_buttons else "") + "When you have enough information",
+        )
+        text = text.replace(_LEGACY_FIRST_TURN, _NATURAL_FIRST_TURN).replace(_LEGACY_STYLE, style_block)
+    if sufficiency:
+        text += _SUFFICIENCY_BLOCK
+    return text
 
 
 def _sanitise_patient_field(value: str) -> str:
@@ -177,3 +212,10 @@ def build_graph_context_block(context: GraphContext) -> str:
         f"<possible_complaint>{clean_reference_text(context.complaint_name or '')}</possible_complaint>\n"
         "<red_flags_to_screen_for>\n" + "\n".join(lines) + "\n</red_flags_to_screen_for>"
     )
+
+
+# One short extra call when the model did not word the probe itself; the system prompt already carries the rules.
+PROBE_WORDING_INSTRUCTION = (
+    "Reply with ONE plain question for the patient, with exactly one question mark: what would make this "
+    "patient's problem more serious or worrying to them. No condition names, no advice, no other text."
+)

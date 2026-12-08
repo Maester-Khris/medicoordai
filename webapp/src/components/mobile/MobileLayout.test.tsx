@@ -14,11 +14,12 @@ const H = vi.hoisted(() => ({
   callTapped: vi.fn(),
   list: vi.fn(),
   nearest: null as null | ((ids: string[] | null) => void),
+  showLegend: undefined as boolean | undefined,
   openTab: null as null | ((tab: string) => void),
 }))
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'g1', email: undefined }, isGuest: true }) }))
 vi.mock('../../hooks/useConfig', () => ({ useConfig: () => H.config }))
-vi.mock('../map', () => ({ MapPanel: (props: { onNearestPlaces?: (ids: string[] | null) => void }) => { H.nearest = props.onNearestPlaces ?? null; return null } }))
+vi.mock('../map', () => ({ MapPanel: (props: { onNearestPlaces?: (ids: string[] | null) => void; showLegend?: boolean }) => { H.nearest = props.onNearestPlaces ?? null; H.showLegend = props.showLegend; return null } }))
 vi.mock('./MobileTopBar', () => ({ MobileTopBar: () => null }))
 vi.mock('./DrawerMenu', () => ({ DrawerMenu: () => null }))
 vi.mock('./BottomNavBar', () => ({
@@ -374,5 +375,18 @@ describe('MobileLayout Facilities list during the nearest view', () => {
     expect(listed()).toEqual([])
     act(() => H.nearest!(null))
     expect(listed()).toEqual(['a', 'b', 'c', 'd'])
+  })
+})
+
+describe('MobileLayout legend and map bar', () => {
+  it('hides_the_legend_while_the_map_bar_is_shown_and_keeps_it_otherwise', () => {
+    H.config = { ...H.config, map_nav_mode: 'off' } as typeof H.config
+    mount()
+    expect(H.showLegend).toBe(true)
+    act(() => root?.unmount()); host?.remove()
+    H.config = { ...H.config, map_nav_mode: 'enforce' } as typeof H.config
+    mount()
+    expect(H.showLegend).toBe(false)
+    H.config = { ...H.config, map_nav_mode: 'off' } as typeof H.config
   })
 })

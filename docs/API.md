@@ -105,6 +105,23 @@ ever the case on the staging service during a load test.
 
 ---
 
+### GET `/config`
+
+Public runtime configuration (`AppConfig`) fetched by the web app on startup.
+
+| Field | Type | Default / Notes |
+|---|---|---|
+| `demo_mode` | `boolean` | Whether guest demo mode is enabled |
+| `starter_prompts` | `string[]` | Suggested prompts shown on the landing screen |
+| `downtown_fallback` | `{ lat: number, lng: number }` | Default city-center fallback coordinates |
+| `modes_enabled` | `TravelModeKey[]` | Enabled travel modes (`car`, `bike`, `bus`, `walk`) |
+| `routes_up_front` | `number` (optional) | Candidates routed up front |
+| `lookup_enabled` | `boolean` | Whether `POST /geocode` is enabled |
+| `map_nav_mode` | `"off" \| "shadow" \| "enforce"` | Map navigation rollout mode, default `"off"` |
+| `chat_restore_mode` | `"off" \| "enforce"` | Chat session restore mode, default `"off"` |
+
+---
+
 ### POST `/routes`
 
 Travel routes from the caller's position to up to three candidate facilities, for one travel
@@ -129,6 +146,11 @@ the triage severity. The web app sends the recommended facility only (`routes_up
 second per process. Past that, a request whose `severity` is `urgent` or `emergent` is still
 routed; any other request is answered with `"estimated": true` on each route: `eta_minutes` and
 `distance_km` come from the straight-line distance and `geometry` is null.
+
+**Bus.** A `bus` request asks Geoapify for step types (`details=instruction_details`). Geoapify can
+answer a transit request with a walking-only route (HTTP 200, no transit step); that facility is
+returned as no route (nulls), the same as a failed call, so a walking time is never shown as a bus
+trip. A bus time has no departure time: the web app shows a routed bus time as "N min (typical)".
 
 Response 200:
 
@@ -177,6 +199,45 @@ Errors, each with body `{ "code": ... }`:
 | 429 | `busy` | Per-IP limit; `Retry-After` is set |
 | 429 | `daily_cap` | Daily credit cap reached and the address is not cached |
 | 503 | `unavailable` | Geoapify failed or Redis is unreachable on a miss |
+
+### POST `/map/plan`
+
+Converts a typed map navigation query into a validated `MapNavPlan` (or a code-owned `red_flag`
+response with the nearest hospitals).
+
+**Flag behavior:** when `MAP_NAV_MODE=off`, returns `404 {"code": "disabled"}`.
+**Auth:** guest (`X-Guest-Id`) or signed-in user.
+**Rate limit:** rate-limited with `429` (`BusyResponse`) in a separate `map_plan` bucket.
+
+**Request (`MapNavRequest`)**
+```ts
+{ "query": string, "anchor"?: { "lat": number, "lng": number } | null, "has_user_coords"?: boolean }
+```
+
+**Privacy rule:** coordinates and query text appear in the request body only — never in URLs or
+logs.
+
+**Response `200` (`MapNavResponse`)**
+```ts
+{
+  "outcome": "plan" | "red_flag" | "empty" | "unavailable",
+  "plan": MapNavPlan | null,
+  "nearby_hospitals": FacilityCandidate[],
+  "reason"?: "unsupported_place" | "kind_not_in_data" | null
+}
+```
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 404 | `disabled` | `MAP_NAV_MODE=off`, or `shadow` and the caller is not internal |
+| 429 | `busy` | `map_plan` bucket limit (guest id and IP); `Retry-After` is set |
+
+`reason` is `null` except with `empty`: `empty` with a `reason` was decided by code before any model call, `empty` without one means the model returned no plan.
+
+`red_flag` is decided by code before any model call: the plan is `null` and `nearby_hospitals`
+holds the nearest hospitals. `empty` and `unavailable` also carry no plan; the client then offers
+the symptom chat. The client validates every plan again before running it. In `shadow` the route
+answers only internal requests (`X-Internal`) and the client changes nothing on the map.
 
 ---
 
@@ -270,6 +331,26 @@ unchanged except `summary: null`.
 
 Settings: `SITUATION_SUMMARY_ENABLED` and `SUMMARY_TIMEOUT_SECONDS`.
 
+### POST `/chat/message`: sufficiency stop rule
+
+Inert unless `TRIAGE_SUFFICIENCY` is `shadow` or `enforce` (default `off`: the fixed minimum-turn rule, the
+prompt and the replies are unchanged). A typo falls back to `off`.
+
+- `shadow`: the model also calls `report_facts`; the server verifies each reported fact against the
+  patient's own words and logs one `sufficiency_shadow` event per turn (what the rule would have done).
+  Nothing the patient sees changes.
+- `enforce`: the turn is classified once every checklist item (eight universal safety items, plus the
+  complaint's red-flag questions when a complaint code is reported) is answered or declined with a quote
+  found in the patient's text, or at the follow-up cap. An open item is asked with a fixed question unless
+  the model asked about that same item; the generic "tell me more" lines are never shown. At the cap with
+  items still open a `routine` result is raised to `moderate` and the reply ends with a fixed line saying
+  the safety questions could not be confirmed and an in-person check is the safe choice. `urgent` and
+  `emergent` are never lowered, and an `emergent` result skips the gate.
+- Result field `sufficiency` (internal, under `enforce` only): `{"covered": bool, "missing": [item ids],
+  "asking": item id | null, "replaced_question": bool}`. Ids only, never patient text. The chat route does
+  not return it yet, so clients do not see it; the type `SufficiencyDebug` in `shared/types.ts` is
+  reserved for when it does.
+
 ### POST `/chat/message` when the server is busy
 
 Past `MAX_TURNS_IN_FLIGHT` turns in flight in a process, a turn is refused at once with
@@ -279,12 +360,49 @@ A failed read of the conversation history answers `503`.
 
 ---
 
-### GET `/facilities/nearby`
+### POST `/facilities/nearby`
 
-Query: `lat`, `lng`, `radius_m` (default 5000, capped at 50000), optional `category`, optional
-`max_wait_minutes`. Returns up to 50 facilities, nearest first. Under `DEMO_MODE` the search runs
-on the in-memory facility list with a straight-line distance; the three `eta_*_min` fields are
-fixed-speed estimates kept for the response shape and are not travel times from a routing engine.
+Body (JSON, no other keys): `lat` (-90 to 90), `lng` (-180 to 180), optional `radius_m` (default
+5000, at least 1, capped at 50000), optional `category` (`hospital`, `ambulatory` or `residential`),
+optional `max_wait_minutes` (0 or more). Returns up to 50 facilities, nearest first. A bad body
+answers `422`. The point travels in the body so no URL or access log keeps coordinates. Under
+`DEMO_MODE` the search runs on the in-memory facility list with a straight-line distance; the three
+`eta_*_min` fields are fixed-speed estimates kept for the response shape and are not travel times
+from a routing engine. Moving the search to PostGIS on the demo database is a later decision.
+
+With `SHARED_TOOLS_ENABLED` on (default off), both the POST and the deprecated GET use that same
+in-memory path in every mode, not only under `DEMO_MODE`. A cold or empty cache is reloaded first,
+and the call answers `503` only when nothing loads. With the flag off the handler is unchanged.
+
+### GET `/facilities/nearby` (deprecated)
+
+Same search with `lat`, `lng`, `radius_m`, `category` and `max_wait_minutes` as query parameters,
+which puts the point in the URL. Kept so older clients keep working; the web app uses the POST.
+Remove it once no client calls it.
+
+## Shared tools (Sprint 26, in-process only, flag `SHARED_TOOLS_ENABLED`, off by default)
+
+Not exposed over HTTP yet (the HTTP routes and MCP come later). Contracts live in `backend/models.py`
+and `shared/types.ts`; the runtime is `backend/services/shared_tools.py`.
+
+- `search_facilities(origin, category, radius_km 1-50, max_wait_minutes, limit 1-50)`: nearest first
+  from the in-memory list; each hit is `verified` (phone or opening hours present) or `unverified`.
+- `get_facility_details(facility_ids, 1-10)`: input order kept, unknown ids in `not_found_ids`;
+  no distance (no origin), `open_now` is always null for now.
+- `get_travel_times(origin, facility_ids 1-5, mode, allow_estimate_fallback)`: each result has
+  `status` `confirmed` (a live or recorded route for exactly this origin), `estimated` (straight-line
+  estimate, never below 1 minute) or `unknown` (`minutes` is null, never 0), plus `source`, `reason`
+  and `attempts`. `bus` is estimated with reason `mode_unverified` until
+  `GEOAPIFY_TRANSIT_CONFIRMED_ENABLED` is on. With the flag on, a `bus` time is `confirmed` only
+  when the route has at least one `Transit*` step; a walking-only route is `estimated` (straight-line,
+  never the walking minutes) with reason `no_transit_step`. Geoapify's HTTP 400 ("No path could be
+  found") gives reason `no_route` for every mode; other HTTP errors stay `provider_error`. The H3
+  cache is never read by the tools.
+- Display rule: show an estimate as "about N min (estimate)", never as a routed time; show nothing
+  numeric for `unknown`. A confirmed `bus` time reads "about N min (typical)" (no departure time);
+  "typical" is never used for car, bike or walk, and "live" is never used for transit. Priority comes from the server held triage state, never from a tool argument.
+- Each run has its own call cap, route cap, deadline and retry budget. Routes retry once on 429, 5xx
+  and transport errors. Traces and logs hold no coordinates, distances or minutes.
 
 ## Operations: metrics and settings
 

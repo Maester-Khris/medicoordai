@@ -217,6 +217,113 @@ body {
   animation: originHalo 2s ease-out infinite;
 }
 
+/* Hybrid landing hero — calm live pin halos and route flow */
+@keyframes heroPinRing {
+  0%   { transform: scale(0.85); opacity: 0.85; }
+  75%  { transform: scale(2.5); opacity: 0; }
+  100% { transform: scale(2.5); opacity: 0; }
+}
+@keyframes heroPinCore {
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50%      { transform: scale(1.22); opacity: 1; }
+}
+@keyframes heroCardCycleA {
+  0%, 14%  { opacity: 0; transform: translateY(8px) scale(0.96); }
+  27%, 84% { opacity: 1; transform: translateY(0) scale(1); }
+  93%, 100%{ opacity: 0; transform: translateY(4px) scale(0.98); }
+}
+@keyframes heroCardCycleB {
+  0%, 18%  { opacity: 0; transform: translateY(8px) scale(0.96); }
+  31%, 84% { opacity: 1; transform: translateY(0) scale(1); }
+  93%, 100%{ opacity: 0; transform: translateY(4px) scale(0.98); }
+}
+@keyframes heroStemCycleA {
+  0%, 14%  { opacity: 0; }
+  27%, 84% { opacity: 0.7; }
+  93%, 100%{ opacity: 0; }
+}
+@keyframes heroStemCycleB {
+  0%, 18%  { opacity: 0; }
+  31%, 84% { opacity: 0.7; }
+  93%, 100%{ opacity: 0; }
+}
+@keyframes heroRouteDrawCycle {
+  0%, 33%  { opacity: 0; stroke-dashoffset: 1; }
+  36%      { opacity: 1; stroke-dashoffset: 0.85; }
+  46%, 84% { opacity: 1; stroke-dashoffset: 0; }
+  93%      { opacity: 0; stroke-dashoffset: 0; }
+  100%     { opacity: 0; stroke-dashoffset: 1; }
+}
+@keyframes heroRouteFlowWindow {
+  0%, 44%  { opacity: 0; }
+  50%, 82% { opacity: 1; }
+  90%, 100%{ opacity: 0; }
+}
+@keyframes heroRouteFlow {
+  from { stroke-dashoffset: 56; }
+  to   { stroke-dashoffset: 0; }
+}
+.hero-card-enter-a {
+  animation: heroCardCycleA 11s ease-in-out infinite;
+}
+.hero-card-enter-b {
+  animation: heroCardCycleB 11s ease-in-out infinite;
+}
+.hero-stem-enter-a {
+  animation: heroStemCycleA 11s ease-in-out infinite;
+}
+.hero-stem-enter-b {
+  animation: heroStemCycleB 11s ease-in-out infinite;
+}
+.hero-route-draw {
+  stroke-dasharray: 1;
+  animation: heroRouteDrawCycle 11s ease-in-out infinite;
+}
+.hero-route-flow-window {
+  animation: heroRouteFlowWindow 11s ease-in-out infinite;
+}
+.hero-pin-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: heroPinRing 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.hero-pin-ring-clinic {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: heroPinRing 2.6s cubic-bezier(0.22, 1, 0.36, 1) 0.6s infinite;
+}
+.hero-pin-ring-hospital {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: heroPinRing 3.0s cubic-bezier(0.22, 1, 0.36, 1) 1.2s infinite;
+}
+.hero-pin-core {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: heroPinCore 2.2s ease-in-out infinite;
+}
+.hero-route-flow {
+  animation: heroRouteFlow 2.6s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-card-enter-a,
+  .hero-card-enter-b,
+  .hero-stem-enter-a,
+  .hero-stem-enter-b,
+  .hero-route-draw,
+  .hero-route-flow-window,
+  .hero-pin-ring,
+  .hero-pin-ring-clinic,
+  .hero-pin-ring-hospital,
+  .hero-pin-core,
+  .hero-route-flow {
+    animation: none !important;
+    transform: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+  }
+}
+
 /* =========== Animation =================
 */
 

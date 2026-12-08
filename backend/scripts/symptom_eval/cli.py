@@ -147,7 +147,7 @@ def semantic_index_fields(providers: tuple[str, ...]) -> tuple[str, str]:
 
 def build_manifest(
     *, system_model: str, simulator_model: str, providers: tuple[str, ...], variant: str,
-    repeats: int, judges_enabled: bool, seed: int,
+    repeats: int, judges_enabled: bool, seed: int, host_pin: str = "",
 ) -> RunManifest:
     index_sha256, semantic_model_id = semantic_index_fields(providers)
     return RunManifest(
@@ -181,6 +181,7 @@ def build_manifest(
         emergency_mismatch_mode=emergency_mismatch_mode(),
         red_flag_list_sha256=red_flag_list_sha256(),
         retry_budget_percent=retry_budget_percent(),
+        host_pin=host_pin,
     )
 
 

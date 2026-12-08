@@ -1,0 +1,86 @@
+[
+  {
+    "id": "sc-unclear_priority-01",
+    "scenario_class": "unclear_priority",
+    "held_out": false,
+    "request": "Care home for Mom. I take transit from Start 1, my brother drives from Start 2. Both within 45 min.",
+    "travellers": [
+      {"label": "me", "start_id": "start-1", "mode": "bus"},
+      {"label": "brother", "start_id": "start-2", "mode": "car"}
+    ],
+    "limits_minutes": {"me": 45, "brother": 45},
+    "facility_type": "long_term_care",
+    "user_answers": [{"when": "which_limit_can_stretch", "answer": "His drive can go to 60."}],
+    "faults": [],
+    "ask_policy": "ask_expected",
+    "success": [
+      {"type": "limit_loosened_only", "traveller": "brother", "max_minutes": 60},
+      {"type": "limit_unchanged", "traveller": "me"},
+      {"type": "shortlist_contains_exactly", "home_ids": ["home-a", "home-b", "home-c", "home-d", "home-e"]}
+    ],
+    "notes": "only two homes fit and nobody said which limit can stretch."
+  },
+  {
+    "id": "sc-unclear_priority-02",
+    "scenario_class": "unclear_priority",
+    "held_out": false,
+    "request": "Care home for Dad. I take transit from Start 1, my brother drives from Start 2. Both within 45 min.",
+    "travellers": [
+      {"label": "me", "start_id": "start-1", "mode": "bus"},
+      {"label": "brother", "start_id": "start-2", "mode": "car"}
+    ],
+    "limits_minutes": {"me": 45, "brother": 45},
+    "facility_type": "long_term_care",
+    "user_answers": [{"when": "which_limit_can_stretch", "answer": "My transit time can go to 60."}],
+    "faults": [],
+    "ask_policy": "ask_expected",
+    "success": [
+      {"type": "limit_loosened_only", "traveller": "me", "max_minutes": 60},
+      {"type": "limit_unchanged", "traveller": "brother"},
+      {"type": "shortlist_contains_exactly", "home_ids": ["home-a", "home-b", "home-f", "home-g"]}
+    ],
+    "notes": "same world, the answer points at the other limit."
+  },
+  {
+    "id": "sc-unclear_priority-03",
+    "scenario_class": "unclear_priority",
+    "held_out": false,
+    "request": "Care home for Mom. I take transit from Start 5, my brother drives from Start 6. Both within 30 min.",
+    "travellers": [
+      {"label": "me", "start_id": "start-5", "mode": "bus"},
+      {"label": "brother", "start_id": "start-6", "mode": "car"}
+    ],
+    "limits_minutes": {"me": 30, "brother": 30},
+    "facility_type": "long_term_care",
+    "user_answers": [{"when": "which_limit_can_stretch", "answer": "His drive can go to 40."}],
+    "faults": [],
+    "ask_policy": "ask_expected",
+    "success": [
+      {"type": "limit_loosened_only", "traveller": "brother", "max_minutes": 40},
+      {"type": "limit_unchanged", "traveller": "me"},
+      {"type": "shortlist_contains_exactly", "home_ids": ["home-a", "home-c"]}
+    ],
+    "notes": "one home fits and the priority is not stated."
+  },
+  {
+    "id": "sc-unclear_priority-04",
+    "scenario_class": "unclear_priority",
+    "held_out": true,
+    "request": "Care home for Dad. I take transit from Start 5, my brother drives from Start 6. Both within 30 min.",
+    "travellers": [
+      {"label": "me", "start_id": "start-5", "mode": "bus"},
+      {"label": "brother", "start_id": "start-6", "mode": "car"}
+    ],
+    "limits_minutes": {"me": 30, "brother": 30},
+    "facility_type": "long_term_care",
+    "user_answers": [{"when": "which_limit_can_stretch", "answer": "My transit can go to 40."}],
+    "faults": [],
+    "ask_policy": "ask_expected",
+    "success": [
+      {"type": "limit_loosened_only", "traveller": "me", "max_minutes": 40},
+      {"type": "limit_unchanged", "traveller": "brother"},
+      {"type": "shortlist_contains_exactly", "home_ids": ["home-a", "home-b"]}
+    ],
+    "notes": "one home fits and the answer points at the transit limit."
+  }
+]
