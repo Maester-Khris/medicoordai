@@ -44,7 +44,7 @@ Cost per conversation at least 20% lower with under-triage no worse (paired); no
 
 ### Deferred
 
-- **Sprint 27:** the D4 grader and the first scored run of the two D6 methods (with the Sprint 27 harness, so every method is graded the same way); place-type subtypes and the full clinic and walk-in fix (one hospital row sits in `ambulatory`); the hero cards that still name a walk-in clinic and show wait times; the shared tools' HTTP routes, MCP and agent loop.
+- **Sprint 27:** the D4 grader and the first scored run of the two D6 methods (with the Sprint 27 harness, so every method is graded the same way); place-type subtypes and the full clinic and walk-in fix (one hospital row sits in `ambulatory`); the hero cards that still name a walk-in clinic and show wait times, and the chat result card's Walk-in labels; the shared tools' HTTP routes, MCP and agent loop.
 - **Later:** the non-tuning cases for the agentic loop (including non-emergencies), which were never chosen, so A6 ran without them; they go with item 7. A live-model run of the security gate with one shared attack list for it and `s7_redteam.py`; a stronger model for a second classification call (item 7); the sufficiency shadow week.
 - **January (decided 2026-12-02):** the open-weight shadow run, fallback scoring and the PII filter. The ChatGPT note and the SonarCloud smells are out for now.
 
