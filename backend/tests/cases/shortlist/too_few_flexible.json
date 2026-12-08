@@ -3,7 +3,7 @@
     "id": "sc-too_few_flexible-01",
     "scenario_class": "too_few_flexible",
     "held_out": false,
-    "request": "Care home for Mom. I take transit from Start 1, my brother drives from Start 2. Both within 45 min. His drive can go longer if needed.",
+    "request": "Care home for Mom. I take transit from Start 1, my brother drives from Start 2. Both within 45 min. His drive can go up to 60 min if needed.",
     "travellers": [
       {
         "label": "me",
@@ -51,7 +51,7 @@
     "id": "sc-too_few_flexible-02",
     "scenario_class": "too_few_flexible",
     "held_out": false,
-    "request": "Care home for Dad. I take transit from Start 1, my brother drives from Start 2. Both within 45 min. My transit time can go longer if needed, his drive cannot.",
+    "request": "Care home for Dad. I take transit from Start 1, my brother drives from Start 2. Both within 45 min. My transit time can go up to 60 min if needed, his drive cannot.",
     "travellers": [
       {
         "label": "me",

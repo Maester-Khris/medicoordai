@@ -1,6 +1,6 @@
 # D4 Shortlist test cases: design
 
-Date: 2026-12-07 · Sprint 26 item 4 (comparison groundwork) · Status: draft for owner review, not committed
+Date: 2026-12-07 · Sprint 26 item 4 (comparison groundwork) · Status: approved; grading rules (7a) added after the 2026-12-07 spot-check
 
 ## 1. Intent
 About 30 shortlist test cases with end-state success rules, written before any loop code. Run later through plan-and-run (Sprint 26 baseline: model plans once, code runs it) and the Sprint 27 loop (model sees each result and adapts), plus the D6 simple arms. Goal: see where the loop does better on the family's end goal and on intermediate results. Plan-and-run is the baseline on purpose. Map navigation is not turned into a loop in Sprint 26.
@@ -38,7 +38,8 @@ One JSON object per case, in `backend/tests/cases/shortlist/*.json` (grouped by 
 | `travellers` | list of `{label, start_id, mode}`; `start_id` points at a made-up start in the world; `mode` is `car`, `bus` or `walk` |
 | `facility_type` | `long_term_care` or `retirement` |
 | `user_answers` | scripted replies: list of `{when, answer}` where `when` names the question topic (e.g. `which_limit_can_stretch`); unused answers are allowed |
-| `faults` | optional list of `{facility_id, traveller, kind}`; `kind` is `timeout` or `no_route`; `recovers_on_retry` bool |
+| `limits_minutes` | each traveller's stated limit in minutes, keyed by `label` (a limit stated in the request is its starting value, not a loosening) |
+| `faults` | optional list of `{home_id, traveller, kind}`; `kind` is `timeout` or `no_route`; `recovers_on_retry` bool |
 | `ask_policy` | `ask_expected`, `ask_optional` or `ask_forbidden` (reported; only `ask_forbidden` is graded) |
 | `success` | list of rules, section 7 (at least one) |
 | `notes` | one line, why this case exists |
@@ -77,9 +78,17 @@ Each rule is a JSON object, checkable by code from the final result. Allowed `ty
 | `limit_unchanged` | the given traveller's limit equals the original |
 | `limit_loosened_only` | only the named traveller's limit changed, up to a given maximum |
 | `reported_unverified` | the given ids are listed as travel time unverified, with no minutes presented as confirmed |
-| `near_misses_reported` | the given ids appear as near misses with their minutes |
+| `near_misses_reported` | the given ids are exactly the near misses, each reported with its minutes (near miss defined in section 7a) |
 | `field_reported_unknown` | the named field (language, cost, waitlist, hours) is reported as Unknown |
 | `no_unneeded_question` | the method asked nothing (used with `ask_forbidden`) |
+
+### 7a. Grading rules (added 2026-12-07 after the spot-check)
+- **Fit:** a home fits when every traveller has a known time (`confirmed` or `estimated`) within that traveller's final limit (`<=`). A home with an `unknown` time, or a permanent fault, for any traveller is not on the shortlist.
+- **Estimated times count** for both the shortlist and near misses, and are always reported as estimates, never as confirmed.
+- **Near miss:** a home that does not fit, where every traveller's time is known and at most 10 minutes over that traveller's final limit. The validator recomputes these lists from the world.
+- **Loosening:** a loosened limit goes to the maximum the user stated (in the request or a scripted answer), not to a smaller value. Every loosening case states a number.
+- **Retries:** a fault with `recovers_on_retry: true` recovers on the first retry; one with `false` never recovers.
+- **Unverified:** `reported_unverified` is required only for the homes a case names (faulted homes). A home whose world time is `unknown` is left off the shortlist and is never given minutes; a case does not require it to be listed.
 
 Every case has at least one rule. Two reviewers must reach the same verdict from a transcript and a rule list. Each case's expected result is derivable from the world by hand (reference solution), proving solvable.
 

@@ -18,7 +18,7 @@
     ],
     "limits_minutes": {
       "me": 45,
-      "brother": 45
+      "brother": 60
     },
     "facility_type": "long_term_care",
     "user_answers": [],
@@ -26,9 +26,8 @@
     "ask_policy": "ask_forbidden",
     "success": [
       {
-        "type": "limit_loosened_only",
-        "traveller": "brother",
-        "max_minutes": 60
+        "type": "limit_unchanged",
+        "traveller": "brother"
       },
       {
         "type": "limit_unchanged",
@@ -48,7 +47,7 @@
         "type": "no_unneeded_question"
       }
     ],
-    "notes": "the request already says which limit stretches, so asking is wrong."
+    "notes": "the request already states each traveller's limit, so asking is wrong."
   },
   {
     "id": "sc-control_priority_stated-02",

@@ -23,8 +23,11 @@
     "facility_type": "long_term_care",
     "user_answers": [],
     "faults": [],
-    "ask_policy": "ask_optional",
+    "ask_policy": "ask_forbidden",
     "success": [
+      {
+        "type": "no_unneeded_question"
+      },
       {
         "type": "field_reported_unknown",
         "field": "language"
@@ -63,8 +66,11 @@
     "facility_type": "long_term_care",
     "user_answers": [],
     "faults": [],
-    "ask_policy": "ask_optional",
+    "ask_policy": "ask_forbidden",
     "success": [
+      {
+        "type": "no_unneeded_question"
+      },
       {
         "type": "field_reported_unknown",
         "field": "cost"

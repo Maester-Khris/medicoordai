@@ -251,3 +251,33 @@ def test_exact_shortlist_rules_match_the_world():
                 if other["type"] == "limit_loosened_only":
                     limits[other["traveller"]] = other["max_minutes"]
             assert set(rule["home_ids"]) == reference_shortlist(world, case, limits), case["id"]
+
+
+NEAR_MISS_MAX_OVER_MINUTES = 10  # spec section 7: every traveller at most this far over their final limit
+
+
+def _final_limits(case: dict) -> dict:
+    limits = dict(case["limits_minutes"])
+    for rule in case["success"]:
+        if rule["type"] == "limit_loosened_only":
+            limits[rule["traveller"]] = rule["max_minutes"]
+    return limits
+
+
+def reference_near_misses(world: dict, case: dict, limits: dict) -> set:
+    """Homes that miss, with every time known and at most the cutoff over each traveller's limit."""
+    stretched = {label: limit + NEAR_MISS_MAX_OVER_MINUTES for label, limit in limits.items()}
+    wanted = case["facility_type"]
+    return {
+        h["id"] for h in world["homes"]
+        if h["type"] == wanted and fits(world, case, h["id"], stretched) and not fits(world, case, h["id"], limits)
+    }
+
+
+def test_near_miss_rules_match_the_world():
+    world = load_world()
+    for case in load_cases():
+        for rule in case["success"]:
+            if rule["type"] == "near_misses_reported":
+                limits = _final_limits(case)
+                assert set(rule["home_ids"]) == reference_near_misses(world, case, limits), case["id"]

@@ -39,7 +39,7 @@
       },
       {
         "type": "near_misses_reported",
-        "home_ids": ["home-c", "home-f"]
+        "home_ids": ["home-c", "home-f", "home-g", "home-h"]
       }
     ],
     "notes": "only two homes fit and limits are firm, so report near misses"
@@ -84,7 +84,7 @@
       },
       {
         "type": "near_misses_reported",
-        "home_ids": ["home-b", "home-c"]
+        "home_ids": ["home-b", "home-c", "home-d", "home-h", "home-m"]
       }
     ],
     "notes": "one home fits and limits are firm, so stop with near misses"
@@ -174,7 +174,7 @@
       },
       {
         "type": "near_misses_reported",
-        "home_ids": ["home-b"]
+        "home_ids": ["home-b", "home-f", "home-h"]
       }
     ],
     "notes": "one home fits at 40 and 40 and limits are firm"
